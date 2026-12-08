@@ -71,6 +71,31 @@ def verify_originals(base,names,expected):
     for name in names:
         actual=subprocess.check_output(["adb","exec-out","cat",base+"/"+name])
         assert hashlib.sha256(actual).hexdigest()==expected,"Original content changed: "+name
+def select_all_visible():
+    click("Seç")
+    # Differentiate the toolbar from the filter chip with the same label.
+    if any(n.get("text")=="Görünenlerin tümünü seç (normal arşivde favoriler hariç)" for n in ui().iter("node")):
+        click("Görünenlerin tümünü seç (normal arşivde favoriler hariç)")
+    else:
+        click("Tümü")
+    wait_node(lambda n: re.match(r"^\d+ seçili",n.get("text") or "") is not None,"nonempty selection")
+def selection_gestures(names):
+    # Only run this on a version containing the range selection implementation.
+    def center(n):
+        x1,y1,x2,y2=map(int,re.findall(r"\d+",n.attrib["bounds"]))
+        return (x1+x2)//2,(y1+y2)//2
+    def photo(name):
+        return wait_node(lambda n:name in (n.get("content-desc") or "") and n.get("class")!="android.widget.GridView",name)
+    click("Seç")
+    wait_node(lambda n:(n.get("text") or "").startswith("0 seçili"),"empty selection mode")
+    a=center(photo(names[0]));b=center(photo(names[1]))
+    assert abs(a[1]-b[1])<abs(a[0]-b[0]),"Fixture photos must share a row"
+    shell("input","swipe",str(a[0]),str(a[1]),str(b[0]),str(b[1]),"600")
+    wait_node(lambda n:(n.get("text") or "").startswith("2 seçili"),"two selected by drag")
+    snapshot("range-selection")
+    shell("input","keyevent","4")
+    find("Seç")
+    print("PASS: drag selects both photos; back exits selection without modifying files",flush=True)
 def safe_trash_restore(base,names,expected):
     nav("Temizlik","Temizlik merkezi")
     click("Akıllı tarama")
@@ -78,11 +103,7 @@ def safe_trash_restore(base,names,expected):
     click("Birebir kopyalar")
     click("Tüm gruplar (1)")
     find("Fotoğraf: 2")
-    click("Seç")
-    if any(n.get("text")=="Tümü" for n in ui().iter("node")):
-        click("Tümü")
-    else:
-        click("Görünenlerin tümünü seç (normal arşivde favoriler hariç)")
+    select_all_visible()
     click("Çöpe taşı")
     find("Çöp kutusuna taşı")
     wait_node(lambda n:"1 son kopya korundu." in (n.get("text") or ""),"last duplicate protected in confirmation")
@@ -109,8 +130,7 @@ def safe_trash_restore(base,names,expected):
         raise AssertionError("Trash entry not found after scrolling")
     find("Fotoğraf: 1")
     snapshot("trash")
-    click("Seç")
-    click("Tümü")
+    select_all_visible()
     click("Geri al")
     find("Çöp kutusundan geri al")
     click("DEVAM")
@@ -125,7 +145,7 @@ def auto_exif_test(base):
     nav("Tarih","Tarih onarım merkezi")
     click("Otomatik tarih kontrolü")
     click("ETKİNLEŞTİR")
-    wait_node(lambda n:(n.get("text") or "")=="Açık","automatic EXIF indexing enabled",120)
+    wait_node(lambda n:(n.get("text") or "").strip().startswith("Açık"),"automatic EXIF indexing enabled",120)
     result=adb("shell","am","instrument","-w","-r","-e","mode","exif","com.sbgaleri.fixture/.SeedMedia",timeout=120)
     print(result,flush=True)
     match=re.search(r"fixture_sha256=([0-9a-f]{64})",result)
@@ -161,6 +181,9 @@ try:
     launch()
     wait_node(lambda n: names[0] in (n.get("content-desc") or "") and "15.08.2017" in (n.get("content-desc") or ""),"2017 filename date")
     snapshot("initial")
+    if "12.2.0" in apks[0].name:
+        selection_gestures(names)
+        verify_originals(base,names,expected)
     for label,heading in [("Albümler","Koleksiyonlar"),("Temizlik","Temizlik merkezi"),("Tarih","Tarih onarım merkezi"),("Fotoğraflar","Fotoğraf: 2")]:
         nav(label,heading)
     nav("Temizlik","Temizlik merkezi")

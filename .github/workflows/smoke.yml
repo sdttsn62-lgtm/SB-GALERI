@@ -9,7 +9,7 @@ on:
       build_run:
         description: Successful Android APK workflow run ID
         required: true
-        default: '48185513262'
+        default: '48186218112'
   push:
     branches: [main]
     paths:
@@ -38,7 +38,7 @@ jobs:
           name: SB-GALERI-APK
           path: apk
           github-token: ${{ github.token }}
-          run-id: ${{ github.event.workflow_run.id || inputs.build_run || '48185513262' }}
+          run-id: ${{ github.event.workflow_run.id || inputs.build_run || '48186218112' }}
       - name: Verify APK hash
         run: cd apk && sha256sum -c SHA256.txt
       - uses: actions/setup-java@v4
