@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 18; versionName '12.2.1'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 19; versionName '12.3.0'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -349,3 +349,46 @@ replace(m,'ImageView im;TextView label,sub,mark;Cell(){','ImageView im;TextView 
 replace(m,'void bind(Photo p){if(thumbJob','void updateSelection(){Photo p=boundPhoto;if(p==null)return;setBackground(bg(selected.contains(p.key)?SELECT:BG,10));mark.setText(selected.contains(p.key)?"✓":p.favorite?"★":selectionMode?"○":"");mark.setBackground(bg(selected.contains(p.key)||p.favorite?ACC:BG,14));mark.setTextColor(selected.contains(p.key)||p.favorite?ON_ACC:INK);mark.setVisibility(selectionMode||selected.contains(p.key)||p.favorite?View.VISIBLE:View.GONE);label.setText(getString(R.string.gallery_item_label, selected.contains(p.key)?getString(R.string.selected_prefix):"", p.favorite?getString(R.string.favorite_prefix):"", p.name));}void bind(Photo p){boundPhoto=p;if(thumbJob')
 replace(m,'setBackground(bg(selected.contains(p.key)?SELECT:BG,10));String thumbKey','updateSelection();String thumbKey')
 # Preserve UI position, decode job, and thumbnail when only the selection state changes.
+
+# 12.3: photo-first screen architecture, on-demand search/filter and compact action lists.
+for name,path in {
+ "search":"M15.5,15.5L21,21M10.5,3A7.5,7.5 0,1 1,10.49 3",
+ "filter":"M4,6H20M7,12H17M10,18H14",
+ "more":"M5,12h0.1M12,12h0.1M19,12h0.1"
+}.items():
+    (res/"drawable"/("sb_top_"+name+".xml")).write_text(f'''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="{path}"/></vector>''',encoding="utf-8")
+replace(m,'boolean compact=true, hubOpen=false, selectionMode=false;','boolean compact=true, hubOpen=false, selectionMode=false, searchOpen=false;')
+replace(m,'logo.setContentDescription("SB");add(head,logo,dp(40),dp(40));','logo.setContentDescription("Görünüm ve tema");logo.setOnClickListener(view->appearance());add(head,logo,dp(48),dp(48));')
+replace(m,'TextView styleButton=button("☷",false,this::appearance);styleButton.setContentDescription("Görünüm ve tema");add(head,styleButton,dp(46),dp(46));TextView menuButton=button("•••",false,this::menu);menuButton.setContentDescription("Diğer araçlar");add(head,menuButton,dp(46),dp(46));','add(head,topIcon(R.drawable.sb_top_search,"Ara",this::toggleSearch),dp(48),dp(48));add(head,topIcon(R.drawable.sb_top_filter,"Filtre",this::filterMenu),dp(48),dp(48));add(head,topIcon(R.drawable.sb_top_more,"Diğer araçlar",this::menu),dp(48),dp(48));')
+replace(m,' void build(){',''' ImageView topIcon(int icon,String description,Runnable run){
+  ImageView v=new ImageView(this);v.setImageResource(icon);v.setColorFilter(INK);v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);v.setPadding(dp(12),dp(12),dp(12),dp(12));v.setContentDescription(description);v.setOnClickListener(x->run.run());return v;
+ }
+ void toggleSearch(){
+  if(busy)return;if(selectionMode||!selected.isEmpty()){selectionMode=false;selected.clear();}
+  if(searchOpen){searchOpen=false;search.setText("");query="";hideKeyboard();refresh();return;}
+  if(hubOpen||filter==10){openTab(0);}
+  searchOpen=true;refresh();search.requestFocus();
+  ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(search,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+ }
+ void hideKeyboard(){search.clearFocus();((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(search.getWindowToken(),0);}
+ void filterMenu(){if(busy)return;new AlertDialog.Builder(this).setTitle("Fotoğrafları filtrele").setItems(FILTERS,(d,n)->{searchOpen=false;hideKeyboard();browse(n);}).setNegativeButton("Kapat",null).show();}
+ void build(){''')
+replace(m,'search.setVisibility(!hubOpen&&!choosing?View.VISIBLE:View.GONE);','search.setVisibility(!hubOpen&&!choosing&&searchOpen?View.VISIBLE:View.GONE);')
+replace(m,'chipScroll.setVisibility(!hubOpen&&!choosing?View.VISIBLE:View.GONE);','chipScroll.setVisibility(View.GONE);')
+replace(m,'search.setVisibility(hubOpen?View.GONE:View.VISIBLE);chipScroll.setVisibility(hubOpen?View.GONE:View.VISIBLE);','search.setVisibility(!hubOpen&&searchOpen?View.VISIBLE:View.GONE);chipScroll.setVisibility(View.GONE);summary.setVisibility(partial()?View.VISIBLE:View.GONE);')
+replace(m,'tab=n;selectionMode=false;selected.clear();','tab=n;searchOpen=false;hideKeyboard();selectionMode=false;selected.clear();')
+replace(m,'if(tab!=0&&!hubOpen){openTab(tab);return;}','if(searchOpen){searchOpen=false;search.setText("");query="";hideKeyboard();refresh();return;}if(tab!=0&&!hubOpen){openTab(tab);return;}')
+replace(m,'status.setMaxLines(2);add(root,status,-1,-2);','status.setMaxLines(2);status.setVisibility(View.GONE);add(root,status,-1,-2);')
+replace(m,'busy=true;cancel=false;status.setText(s);','busy=true;cancel=false;status.setVisibility(View.VISIBLE);status.setText(s);')
+replace(m,'progress.setVisibility(View.GONE);status.setText(s);if(permissionRefreshPending)','progress.setVisibility(View.GONE);status.setText(s);status.setVisibility(s.startsWith("Çekim tarihlerini doğrulamak")||s.isEmpty()?View.GONE:View.VISIBLE);if(permissionRefreshPending)')
+replace(m,'else status.setText(R.string.access_removed);','else {status.setText(R.string.access_removed);status.setVisibility(View.VISIBLE);}')
+# A single header conveys context; remove duplicate section titles and decorative explanatory cards.
+replace(m,'void section(String title,String desc){TextView t=text(title,20,INK);t.setTypeface(null,Typeface.BOLD);add(hub,t,-1,-2);}','void section(String title,String desc){hub.setContentDescription(title);}')
+replace(m,'box.setBackground(bg(PANEL,18));box.setPadding(dp(14),dp(15),dp(14),dp(15));box.setGravity(Gravity.CENTER_VERTICAL);','box.setBackground(bg(PANEL,10));box.setPadding(dp(14),dp(11),dp(14),dp(11));box.setMinimumHeight(dp(52));box.setGravity(Gravity.CENTER_VERTICAL);')
+replace(m,'TextView a=text(name,16,INK);a.setTypeface(null,Typeface.BOLD);','TextView a=text(name,15,INK);a.setTypeface(null,Typeface.NORMAL);')
+replace(m,'TextView v=text(amount+"  ›",13,ACC);','TextView v=text(amount.isEmpty()?"›":amount+"  ›",12,MUTED);')
+# Keep date recovery and trash visible early in cleaning, with less-important tools further down.
+replace(m,'tile("Hızlı temizle","Sağa koru, sola çöp adayı","Başla",this::reviewMenu);','tile("Hızlı temizle","Sağa koru, sola çöp adayı","Başla",this::reviewMenu);tile("Çöp kutusu","Android üzerinden geri yükle","",()->browse(10));tile("Tarih onarımı","","",()->openTab(3));')
+replace(m,'tile("Videolar","WhatsApp, büyük videolar ve benzerlik","",extra::videos);tile("Çöp kutusu","Android üzerinden geri yükle","",()->browse(10));','tile("Videolar","WhatsApp, büyük videolar ve benzerlik","",extra::videos);')
+# Keep useful menu functions without putting the product name on the page.
+replace(m,'setTitle("SB Galeri araçları")','setTitle("Ayarlar ve araçlar")')

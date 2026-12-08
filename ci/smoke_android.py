@@ -41,7 +41,10 @@ def tap_node(node):
     shell("input","tap",str((a+c)//2),str((b+d)//2))
     time.sleep(1)
 def ready():
-    find("Çekim tarihlerini doğrulamak için Tarih sekmesini aç.",90)
+    if "12.3." in apks[0].name:
+        wait_node(lambda n:(n.get("text") or "").startswith("Fotoğraf: ") or n.get("content-desc") in {"Temizlik merkezi","Tarih onarım merkezi","Koleksiyonlar"},"archive loaded",90)
+    else:
+        find("Çekim tarihlerini doğrulamak için Tarih sekmesini aç.",90)
 def click(label):
     tap_node(find(label))
 def launch():
@@ -191,7 +194,7 @@ try:
     launch()
     wait_node(lambda n: names[0] in (n.get("content-desc") or "") and "15.08.2017" in (n.get("content-desc") or ""),"2017 filename date")
     snapshot("initial")
-    if "12.2." in apks[0].name:
+    if any(v in apks[0].name for v in ("12.2.","12.3.")):
         selection_gestures(names)
         verify_originals(base,names,expected)
     for label,heading in [("Albümler","Koleksiyonlar"),("Temizlik","Temizlik merkezi"),("Tarih","Tarih onarım merkezi"),("Fotoğraflar","Fotoğraf: 2")]:
@@ -210,7 +213,7 @@ try:
         actual=subprocess.check_output(["adb","exec-out","cat",base+"/"+name])
         assert hashlib.sha256(actual).hexdigest()==expected, "Scan changed original file"
     print("PASS: old filename date, duplicate detection, original byte preservation")
-    night_label="Gece · şampanya" if "12.2." in apks[0].name else "Gece · grafit ve turkuaz"
+    night_label="Gece · şampanya" if any(v in apks[0].name for v in ("12.2.","12.3.")) else "Gece · grafit ve turkuaz"
     for label,name in [("Orman · koyu yeşil ve adaçayı","forest"),("Porselen · açık ve petrol mavisi","porcelain"),("Kum · sıcak bej ve bakır","sand"),(night_label,"night")]:
         click("Görünüm ve tema")
         click(label)
