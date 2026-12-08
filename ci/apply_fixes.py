@@ -211,7 +211,7 @@ replace(m,old,''' void pickVisible(boolean invert){
   TextView close=button("×",false,()->{selectionMode=false;selected.clear();refresh();});close.setContentDescription("Seçimi kapat");add(top,close,dp(44),dp(48));
   long bytes=0;for(Photo p:selection())bytes+=p.size;
   TextView n=text(getString(R.string.sb_selection_count,selected.size(),size(bytes)),14,INK);top.addView(n,new LinearLayout.LayoutParams(0,-2,1));
-  add(top,button("Tümü",false,()->pickVisible(false)),-2,dp(48));
+  TextView selectAll=button("Tümünü seç",false,()->pickVisible(false));selectAll.setContentDescription("Görünen fotoğrafların tümünü seç");add(top,selectAll,-2,dp(48));
   TextView more=button("•••",false,this::selectionMenu);more.setContentDescription("Seçim seçenekleri");add(top,more,dp(44),dp(48));action.addView(top);
   LinearLayout bottom=horizontal();
   if(filter==10){TextView restore=button("Geri al",true,()->trash(selection(),false));restore.setEnabled(!selected.isEmpty());restore.setAlpha(selected.isEmpty()?.4f:1);weight(bottom,restore);}

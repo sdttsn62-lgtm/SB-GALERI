@@ -73,12 +73,18 @@ def verify_originals(base,names,expected):
         assert hashlib.sha256(actual).hexdigest()==expected,"Original content changed: "+name
 def select_all_visible():
     click("Seç")
-    # Differentiate the toolbar from the filter chip with the same label.
-    if any(n.get("text")=="Görünenlerin tümünü seç (normal arşivde favoriler hariç)" for n in ui().iter("node")):
-        click("Görünenlerin tümünü seç (normal arşivde favoriler hariç)")
+    tree=ui()
+    legacy="Görünenlerin tümünü seç (normal arşivde favoriler hariç)"
+    if any(n.get("text")==legacy for n in tree.iter("node")):
+        click(legacy)
+    elif any(n.get("content-desc")=="Görünen fotoğrafların tümünü seç" for n in tree.iter("node")):
+        click("Görünen fotoğrafların tümünü seç")
     else:
-        click("Tümü")
-    wait_node(lambda n: re.match(r"^\d+ seçili",n.get("text") or "") is not None,"nonempty selection")
+        # 12.1/12.2 originally had two Tümü controls: filter at top, action at bottom.
+        nodes=[n for n in tree.iter("node") if n.get("package")==pkg and n.get("text")=="Tümü" and n.get("clickable")=="true"]
+        if not nodes: raise AssertionError("Select-all action not found")
+        tap_node(max(nodes,key=lambda n:int(re.findall(r"\d+",n.attrib["bounds"])[1])))
+    wait_node(lambda n: re.match(r"^[1-9]\d* seçili",n.get("text") or "") is not None,"nonempty selection")
 def selection_gestures(names):
     # Only run this on a version containing the range selection implementation.
     def center(n):
