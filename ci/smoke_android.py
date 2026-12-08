@@ -31,7 +31,7 @@ def wait_node(predicate, label, timeout=45):
         print("Unable to collect UI:",e,flush=True)
     raise AssertionError("UI element not found: "+label)
 def find(label, timeout=45):
-    return wait_node(lambda n: label in (n.get("text"),n.get("content-desc")),label,timeout)
+    return wait_node(lambda n: label in (n.get("text"),n.get("content-desc")) or (n.get("class")=="android.widget.Button" and (n.get("text") or "").casefold()==label.casefold()),label,timeout)
 def nav(label, heading):
     node=wait_node(lambda n:n.get("content-desc")==label and n.get("clickable")=="true",label)
     tap_node(node)
@@ -95,7 +95,7 @@ try:
     for label,name in [("Orman · koyu yeşil ve adaçayı","forest"),("Porselen · açık ve petrol mavisi","porcelain"),("Kum · sıcak bej ve bakır","sand"),("Gece · grafit ve turkuaz","night")]:
         click("Görünüm ve tema")
         click(label)
-        click("Uygula")
+        click("UYGULA")
         find("Görünüm ve tema")
         ready()
         click("Görünüm ve tema")
@@ -103,6 +103,7 @@ try:
         assert selected.get("checked")=="true", "Theme not saved: "+label
         shell("input","keyevent","4")
         snapshot(name)
+        print("PASS: persisted theme "+name,flush=True)
     shell("am","force-stop",pkg)
     launch()
     crash=adb("logcat","-d","-b","crash")
