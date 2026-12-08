@@ -9,7 +9,7 @@ on:
       build_run:
         description: Successful Android APK workflow run ID
         required: true
-        default: '48186218112'
+        default: '48187815144'
   push:
     branches: [main]
     paths:
@@ -25,6 +25,9 @@ jobs:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    concurrency:
+      group: sb-smoke-${{ github.event.workflow_run.id || inputs.build_run || '48187815144' }}-${{ matrix.api }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
@@ -38,7 +41,7 @@ jobs:
           name: SB-GALERI-APK
           path: apk
           github-token: ${{ github.token }}
-          run-id: ${{ github.event.workflow_run.id || inputs.build_run || '48186218112' }}
+          run-id: ${{ github.event.workflow_run.id || inputs.build_run || '48187815144' }}
       - name: Verify APK hash
         run: cd apk && sha256sum -c SHA256.txt
       - uses: actions/setup-java@v4

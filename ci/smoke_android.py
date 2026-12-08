@@ -76,6 +76,7 @@ def verify_originals(base,names,expected):
         assert hashlib.sha256(actual).hexdigest()==expected,"Original content changed: "+name
 def select_all_visible():
     click("Seç")
+    wait_node(lambda n:(n.get("text") or "").startswith("0 seçili") or (n.get("text") or "")=="Görünenlerin tümünü seç (normal arşivde favoriler hariç)","selection toolbar or legacy dialog")
     tree=ui()
     legacy="Görünenlerin tümünü seç (normal arşivde favoriler hariç)"
     if any(n.get("text")==legacy for n in tree.iter("node")):
