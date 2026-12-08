@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 14; versionName '12.0.2'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 15; versionName '12.0.3'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -128,3 +128,41 @@ replace(m,' Review(ArrayList<Photo> photos){list=photos;}', ''' final class Revi
   }
  }
  Review(ArrayList<Photo> photos){list=photos;}''')
+
+# 12.0.3: opt-in automatic, read-only date indexing and clearer date conflicts.
+date=src/"DateEngine.java"
+replace(date," public static String period(long m,boolean month)",''' public static boolean needsReview(long manual,long original,long filename,long taken,Result resolved){
+  if(manual>0&&valid(manual))return false;
+  if(resolved==null||resolved.confidence<3)return true;
+  return valid(original)&&((valid(filename)&&Math.abs(original-filename)>2*86400000L)||(valid(taken)&&Math.abs(original-taken)>2*86400000L));
+ }
+ public static String period(long m,boolean month)''')
+replace(m,"boolean favorite,systemFavorite,trashed;DateEngine.Result date;","boolean favorite,systemFavorite,trashed,dateIndexed;DateEngine.Result date;")
+replace(m," boolean badDate(Photo p){return p.date.confidence<3||(p.manual==0&&p.original>0&&p.filedate>0&&Math.abs(p.original-p.filedate)>2*86400000L);}"," boolean badDate(Photo p){return DateEngine.needsReview(p.manual,p.original,p.filedate,p.taken,p.date);}")
+replace(m,'tile("Tarihleri incele","EXIF, dosya adı ve medya bilgisi",dates?"Hazır":"Tara",()->startScan(false));','''tile("Tarihleri incele","EXIF, dosya adı ve medya bilgisi",dates?"Hazır":"Tara",()->startScan(false));tile("Otomatik tarih kontrolü","Arşiv açılırken yeni fotoğrafların EXIF tarihlerini oku",prefs.getBoolean("auto_exif",false)?"Açık":"Kapalı",this::autoDateSettings);''')
+replace(m," void startScan(boolean visual){",''' void autoDateSettings(){
+  if(busy)return;
+  boolean enabled=prefs.getBoolean("auto_exif",false);
+  new AlertDialog.Builder(this).setTitle("Otomatik tarih kontrolü")
+   .setMessage("Açıldığında arşivi yüklerken yeni veya değişen fotoğrafların EXIF çekim tarihi okunur. İlk tarama uzun sürebilir. Fotoğrafların içeriği veya dosya tarihleri değişmez; yalnızca SB Galeri sıralaması ve yerel analiz kaydı güncellenir.")
+   .setNegativeButton("Vazgeç",null)
+   .setPositiveButton(enabled?"Kapat":"Etkinleştir",(d,n)->{
+     prefs.edit().putBoolean("auto_exif",!enabled).apply();refresh();
+     if(!enabled&&!all.isEmpty()&&!loadedTrash&&!dates)startScan(false);
+   }).show();
+ }
+ void startScan(boolean visual){''')
+replace(m,"if(recorded!=null){p.original=recorded[0];p.digitized=recorded[1];}","if(recorded!=null){p.dateIndexed=true;p.original=recorded[0];p.digitized=recorded[1];}")
+replace(m,"loadedTrash=trash;scanned=false;dates=false;finish(","loadedTrash=trash;scanned=false;dates=!all.isEmpty()&&all.stream().allMatch(p->p.dateIndexed);finish(")
+replace(m,"if(showFilterDialog&&!busy&&hasPermission()&&!trash&&filter==14)contentAlbums();","if(showFilterDialog&&!busy&&hasPermission()&&!trash&&filter==14)contentAlbums();if(active&&!busy&&!permissionRefreshPending&&result.isEmpty()&&!trash&&filter==0&&hasPermission()&&!all.isEmpty()&&!dates&&prefs.getBoolean(\"auto_exif\",false))startScan(false);")
+replace(m,"if(rec.dateDone){p.original=rec.original;p.digitized=rec.digitized;}","if(rec.dateDone){p.dateIndexed=true;p.original=rec.original;p.digitized=rec.digitized;}")
+replace(m,"dates=!stopped;if(visual)","dates=!stopped&&all.stream().allMatch(p->p.dateIndexed);if(visual)")
+replace(m,'for(Photo p:all){p.sig=null;p.exact="";p.similar="";p.suggestedDate=0;p.exactKeep=false;p.similarKeep=false;}finish(msg);','for(Photo p:all){p.dateIndexed=false;p.sig=null;p.exact="";p.similar="";p.suggestedDate=0;p.exactKeep=false;p.similarKeep=false;}finish(msg);')
+test=root/"tests/CoreTest.java"
+replace(test,'  check(DateEngine.period(d,false).equals("2017"),"yıl grubu");','''  check(DateEngine.needsReview(0,d,now,now,DateEngine.resolve(0,d,now,0,now,now,now)),"EXIF and transfer dates conflict");
+  check(DateEngine.needsReview(0,d,0,now,DateEngine.resolve(0,d,0,0,now,now,now)),"EXIF and media dates conflict");
+  check(!DateEngine.needsReview(d,now,now,now,DateEngine.resolve(d,now,now,0,now,now,now)),"manual correction overrides conflicts");
+  check(!DateEngine.needsReview(0,d,d,d,DateEngine.resolve(0,d,d,0,d,now,now)),"normal later file modification not conflict");
+  check(!DateEngine.needsReview(0,d,0,0,DateEngine.resolve(0,d,0,0,0,now,now)),"missing hints not conflict");
+  check(DateEngine.needsReview(0,0,d,d,DateEngine.resolve(0,0,d,0,d,now,now)),"filename dates remain estimates");
+  check(DateEngine.period(d,false).equals("2017"),"yıl grubu");''')
