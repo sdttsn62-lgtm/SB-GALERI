@@ -1,6 +1,11 @@
 name: SB GALERI Android APK
 on:
   workflow_dispatch:
+    inputs:
+      require_stable_signing:
+        description: Require the private stable signing key for a distribution build
+        type: boolean
+        default: true
   push:
     paths:
       - 'SB_GALERI_12.0_Android.zip'
@@ -65,9 +70,15 @@ jobs:
         env:
           KEY_B64: ${{ secrets.SB_SIGNING_KEY_B64 }}
           KEY_PASSWORD: ${{ secrets.SB_SIGNING_PASSWORD }}
+          REQUIRE_STABLE_SIGNING: ${{ github.event_name == 'workflow_dispatch' && inputs.require_stable_signing }}
         run: |
           set -euo pipefail
           if [[ -z "$KEY_B64" && -z "$KEY_PASSWORD" ]]; then
+            if [[ "$REQUIRE_STABLE_SIGNING" == 'true' ]]; then
+              echo '::error::Distribution build requires SB_SIGNING_KEY_B64 and SB_SIGNING_PASSWORD secrets.'
+              exit 1
+            fi
+            echo 'SB_SIGNING_MODE=temporary-debug' >> "$GITHUB_ENV"
             echo '::warning::Temporary debug signature. Do not uninstall an existing vault without a backup.'
           elif [[ -z "$KEY_B64" || -z "$KEY_PASSWORD" ]]; then
             echo '::error::Both signing secrets are required.'
@@ -77,6 +88,7 @@ jobs:
             printf '%s' "$KEY_B64" | base64 --decode > "$RUNNER_TEMP/sb-signing.p12"
             keytool -list -storetype PKCS12 -keystore "$RUNNER_TEMP/sb-signing.p12" -storepass:env KEY_PASSWORD -alias sbgaleri >/dev/null
             echo "SB_SIGNING_FILE=$RUNNER_TEMP/sb-signing.p12" >> "$GITHUB_ENV"
+            echo "SB_SIGNING_MODE=stable" >> "$GITHUB_ENV"
           fi
       - name: Compile APK
         working-directory: project
@@ -101,6 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-output
+          printf '%s\n' "$SB_SIGNING_MODE" > release-output/signing-mode.txt
           cp project/app/build/outputs/apk/debug/app-debug.apk release-output/SB-GALERI-12.0.2.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs release-output/SB-GALERI-12.0.2.apk | tee release-output/certificate.txt
