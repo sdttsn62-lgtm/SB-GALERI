@@ -55,7 +55,7 @@ def snapshot(name):
     (out/(name+".png")).write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"]))
 def fixture():
     print(adb("install","fixture.apk",timeout=180),flush=True)
-    result=adb("shell","am","instrument","-w","com.sbgaleri.fixture/.SeedMedia",timeout=120)
+    result=adb("shell","am","instrument","-w","-r","com.sbgaleri.fixture/.SeedMedia",timeout=120)
     print(result,flush=True)
     match=re.search(r"fixture_sha256=([0-9a-f]{64})",result)
     if not match or "INSTRUMENTATION_CODE: -1" not in result:
