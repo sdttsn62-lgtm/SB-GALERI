@@ -53,6 +53,60 @@ def launch():
 def snapshot(name):
     (out/(name+".xml")).write_text(ET.tostring(ui(),encoding="unicode"),encoding="utf-8")
     (out/(name+".png")).write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"]))
+def system_confirmation():
+    # Android MediaProvider owns the confirmation, not the gallery.
+    allowed={"com.android.providers.media.module","com.google.android.providers.media.module","com.android.providers.media","com.android.permissioncontroller","com.google.android.permissioncontroller"}
+    deadline=time.monotonic()+30
+    while time.monotonic()<deadline:
+        for n in ui().iter("node"):
+            if n.get("package") not in allowed: continue
+            rid=n.get("resource-id","")
+            label=(n.get("text") or "").casefold()
+            if rid.endswith(":id/button1") or (n.get("class")=="android.widget.Button" and label in {"allow","move to trash","restore","move","delete","ok"}):
+                tap_node(n)
+                return
+        time.sleep(1)
+    raise AssertionError("Android media confirmation not found; no automatic fallback")
+def verify_originals(base,names,expected):
+    for name in names:
+        actual=subprocess.check_output(["adb","exec-out","cat",base+"/"+name])
+        assert hashlib.sha256(actual).hexdigest()==expected,"Original content changed: "+name
+def safe_trash_restore(base,names,expected):
+    nav("Temizlik","Temizlik merkezi")
+    click("Akıllı tarama")
+    wait_node(lambda n:(n.get("text") or "").startswith("Tarama tamamlandı"),"scan completed",120)
+    click("Birebir kopyalar")
+    click("Tüm gruplar (1)")
+    find("Fotoğraf: 2")
+    click("Seç")
+    click("Görünenlerin tümünü seç (normal arşivde favoriler hariç)")
+    click("Çöpe taşı")
+    find("Çöp kutusuna taşı")
+    wait_node(lambda n:"1 son kopya korundu." in (n.get("text") or ""),"last duplicate protected in confirmation")
+    click("VAZGEÇ")
+    verify_originals(base,names,expected)
+    print("PASS: cancelled trash request leaves both originals unchanged",flush=True)
+    click("Çöpe taşı")
+    click("DEVAM")
+    system_confirmation()
+    ready()
+    nav("Fotoğraflar","Fotoğraf: 1")
+    snapshot("one-copy-retained")
+    nav("Temizlik","Temizlik merkezi")
+    click("Çöp kutusu")
+    find("Fotoğraf: 1")
+    snapshot("trash")
+    click("Seç")
+    click("Görünenlerin tümünü seç (normal arşivde favoriler hariç)")
+    click("Geri al")
+    find("Çöp kutusundan geri al")
+    click("DEVAM")
+    system_confirmation()
+    find("Fotoğraf: 0")
+    nav("Fotoğraflar","Fotoğraf: 2")
+    verify_originals(base,names,expected)
+    snapshot("restored")
+    print("PASS: last copy protected, system-approved trash and restoration, both original hashes preserved",flush=True)
 def fixture():
     print(adb("install","fixture.apk",timeout=180),flush=True)
     result=adb("shell","am","instrument","-w","-r","com.sbgaleri.fixture/.SeedMedia",timeout=120)
@@ -106,6 +160,7 @@ try:
         print("PASS: persisted theme "+name,flush=True)
     shell("am","force-stop",pkg)
     launch()
+    safe_trash_restore(base,names,expected)
     crash=adb("logcat","-d","-b","crash")
     if re.search(r"Process:\s*"+re.escape(pkg)+r"\b",crash):
         raise AssertionError("Application crash found in logcat")
