@@ -81,10 +81,18 @@ try:
     apks=list(pathlib.Path("apk").glob("*.apk"))
     if len(apks)!=1: raise AssertionError("Exactly one APK expected")
     print(adb("install","-g",str(apks[0]),timeout=180))
+    sdk=int(shell("getprop","ro.build.version.sdk").strip())
+    perms=["android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"] if sdk>=33 else ["android.permission.READ_EXTERNAL_STORAGE"]
+    for perm in perms:
+        shell("pm","grant",pkg,perm)
+    print("App permissions:",shell("dumpsys","package",pkg).split("runtime permissions:")[-1][:2500],flush=True)
     adb("logcat","-c")
     shell("input","keyevent","82")
     base,names,expected=fixture()
     launch()
+    # Query through the app's own UID to distinguish MediaStore visibility from UI loading.
+    query=shell("run-as",pkg,"content","query","--uri","content://media/external/images/media","--projection","_display_name:mime_type:_size:width:height")
+    print("MediaStore under app UID:",query,flush=True)
     wait_node(lambda n: names[0] in (n.get("content-desc") or "") and "15.08.2017" in (n.get("content-desc") or ""),"2017 filename date")
     snapshot("initial")
     for label,heading in [("Albümler","Koleksiyonlar"),("Temizlik","Temizlik merkezi"),("Tarih","Tarih onarım merkezi"),("Fotoğraflar","Fotoğraf: 2")]:
