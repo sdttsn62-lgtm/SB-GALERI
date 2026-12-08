@@ -93,7 +93,17 @@ def safe_trash_restore(base,names,expected):
     nav("Fotoğraflar","Fotoğraf: 1")
     snapshot("one-copy-retained")
     nav("Temizlik","Temizlik merkezi")
-    click("Çöp kutusu")
+    # The trash entry is below the fold on smaller displays.
+    for attempt in range(8):
+        matches=[n for n in ui().iter("node") if n.get("package")==pkg and n.get("text")=="Çöp kutusu"]
+        if matches:
+            tap_node(matches[0]); break
+        size=shell("wm","size")
+        w,h=map(int,re.findall(r"(\d+)x(\d+)",size)[-1])
+        shell("input","swipe",str(w//2),str(int(h*.76)),str(w//2),str(int(h*.35)),"450")
+        time.sleep(1)
+    else:
+        raise AssertionError("Trash entry not found after scrolling")
     find("Fotoğraf: 1")
     snapshot("trash")
     click("Seç")
