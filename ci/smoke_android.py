@@ -23,6 +23,12 @@ def wait_node(predicate, label, timeout=45):
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(1)
+    try:
+        tree=ui()
+        visible=[(n.get("text"), n.get("content-desc"), n.get("package")) for n in tree.iter("node") if n.get("text") or n.get("content-desc")]
+        print("Visible elements at timeout:",visible,flush=True)
+    except Exception as e:
+        print("Unable to collect UI:",e,flush=True)
     raise AssertionError("UI element not found: "+label)
 def find(label, timeout=45):
     return wait_node(lambda n: label in (n.get("text"),n.get("content-desc")),label,timeout)
@@ -114,6 +120,16 @@ try:
     if re.search(r"Process:\s*"+re.escape(pkg)+r"\b",crash):
         raise AssertionError("Application crash found in logcat")
     print("PASS: install, launch, four tabs, four persisted themes, date recovery, duplicate scan, restart; no app crash.")
+except Exception:
+    try:
+        snapshot("failure")
+    except Exception as e:
+        print("Unable to capture failure screen:",e,flush=True)
+    try:
+        print(adb("logcat","-d","-b","crash"),flush=True)
+    except Exception:
+        pass
+    raise
 finally:
     try: (out/"logcat.txt").write_text(adb("logcat","-d","-t","2000"),encoding="utf-8")
     except Exception: pass
