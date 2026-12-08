@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 15; versionName '12.0.3'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 16; versionName '12.1.0'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -170,3 +170,73 @@ replace(test,'  check(DateEngine.period(d,false).equals("2017"),"yıl grubu");',
   check(!DateEngine.needsReview(0,d,0,0,DateEngine.resolve(0,d,0,0,0,now,now)),"missing hints not conflict");
   check(DateEngine.needsReview(0,0,d,d,DateEngine.resolve(0,0,d,0,d,now,now)),"filename dates remain estimates");
   check(DateEngine.period(d,false).equals("2017"),"yıl grubu");''')
+
+# 12.1: compact visual language and explicit, persistent selection mode.
+replace(src/"Palette.java","0xff101419,0xff1c252d,0xfff0f5f8,0xffa9bbc6,0xff80dfd3,0xffffca91,0xff102a2c,0xff303d45,0xff315c60","0xff0f1115,0xff171a20,0xfff3f4f6,0xffa7afbc,0xffc6a669,0xffffb4a9,0xff17130b,0xff30343b,0xff4a3d27")
+(res/"drawable/ic_launcher.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<path android:fillColor="#0F1115" android:pathData="M0,0h108v108h-108z"/>
+<path android:fillColor="#171A20" android:strokeColor="#C6A669" android:strokeWidth="1.4" android:pathData="M16,30Q16,16 30,16H78Q92,16 92,30V78Q92,92 78,92H30Q16,92 16,78Z"/>
+<path android:fillColor="#C6A669" android:pathData="M31,33H53V39H36Q32,39 32,44Q32,48 37,49L46,51Q55,53 55,63Q55,75 42,75H26V69H42Q49,69 49,63Q49,58 43,57L34,55Q26,53 26,44Q26,33 31,33ZM59,33H70Q82,33 82,44Q82,51 76,53Q84,56 84,64Q84,75 71,75H59ZM65,39V50H70Q76,50 76,44Q76,39 70,39ZM65,56V69H71Q78,69 78,63Q78,56 71,56Z"/>
+</vector>""",encoding="utf-8")
+replace(m,"boolean compact=true, hubOpen=false;","boolean compact=true, hubOpen=false, selectionMode=false;")
+replace(m,'LinearLayout head=horizontal();LinearLayout labels=vertical();TextView eyebrow=text("S B   G A L E R İ",10,ACC);eyebrow.setLetterSpacing(.14f);eyebrow.setTypeface(null,Typeface.BOLD);labels.addView(eyebrow);title=text("Fotoğraflar",30,INK);','LinearLayout head=horizontal();head.setGravity(Gravity.CENTER_VERTICAL);ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_launcher);logo.setContentDescription("SB");add(head,logo,dp(40),dp(40));LinearLayout labels=vertical();title=text("Fotoğraflar",20,INK);')
+replace(m,'root.setPadding(dp(14),dp(8),dp(14),dp(4))','root.setPadding(dp(8),dp(4),dp(8),dp(4))')
+replace(m,'add(gridBar,button("Seç",false,this::selectionMenu),-2,-2);','add(gridBar,button("Seç",false,()->{if(busy)return;selectionMode=true;updateAction();adapter.notifyDataSetChanged();}),-2,-2);')
+replace(m,'if(!selected.isEmpty())toggle(shown.get(pos));else detail(shown.get(pos));','if(selectionMode||!selected.isEmpty())toggle(shown.get(pos));else detail(shown.get(pos));')
+replace(m,'tab=n;selected.clear();','tab=n;selectionMode=false;selected.clear();')
+replace(m,'category=-1;selected.clear();renderChips();','category=-1;selectionMode=false;selected.clear();renderChips();')
+replace(m,'if(!selected.isEmpty()){selected.clear();refresh();return;}','if(selectionMode||!selected.isEmpty()){selectionMode=false;selected.clear();refresh();return;}')
+replace(m,'if(!selected.add(p.key))selected.remove(p.key);','selectionMode=true;if(!selected.add(p.key))selected.remove(p.key);')
+replace(m,'selected.clear();for(Photo p:shown){if((p.favorite&&!p.trashed)','selectionMode=n!=3;selected.clear();for(Photo p:shown){if((p.favorite&&!p.trashed)')
+start=m.read_text(encoding="utf-8")
+a=start.index(" void updateAction(){")
+b=start.index(" void trash(",a)
+old=start[a:b]
+replace(m,old,''' void pickVisible(boolean invert){
+  if(busy)return;selectionMode=true;
+  for(Photo p:shown){
+   if(p.favorite&&!p.trashed)continue;
+   if(invert&&selected.contains(p.key))selected.remove(p.key);else selected.add(p.key);
+  }
+  adapter.notifyDataSetChanged();updateAction();
+ }
+ void updateAction(){
+  if(action==null)return;action.removeAllViews();
+  boolean choosing=!hubOpen&&!busy&&(selectionMode||!selected.isEmpty());
+  navigation.setVisibility(choosing?View.GONE:View.VISIBLE);
+  gridBar.setVisibility(!hubOpen&&!choosing?View.VISIBLE:View.GONE);
+  if(!choosing){action.setVisibility(View.GONE);return;}
+  action.setVisibility(View.VISIBLE);action.setOrientation(LinearLayout.VERTICAL);
+  LinearLayout top=horizontal();top.setGravity(Gravity.CENTER_VERTICAL);
+  TextView close=button("×",false,()->{selectionMode=false;selected.clear();refresh();});close.setContentDescription("Seçimi kapat");add(top,close,dp(44),dp(48));
+  long bytes=0;for(Photo p:selection())bytes+=p.size;
+  TextView n=text(getString(R.string.sb_selection_count,selected.size(),size(bytes)),14,INK);top.addView(n,new LinearLayout.LayoutParams(0,-2,1));
+  add(top,button("Tümü",false,()->pickVisible(false)),-2,dp(48));
+  TextView more=button("•••",false,this::selectionMenu);more.setContentDescription("Seçim seçenekleri");add(top,more,dp(44),dp(48));action.addView(top);
+  LinearLayout bottom=horizontal();
+  if(filter==10){TextView restore=button("Geri al",true,()->trash(selection(),false));restore.setEnabled(!selected.isEmpty());restore.setAlpha(selected.isEmpty()?.4f:1);weight(bottom,restore);}
+  else {
+   TextView other=button("Diğer",false,()->{if(!selected.isEmpty())new AlertDialog.Builder(this).setItems(new String[]{"Seçimi tersine çevir","Tarih","Diğer araçlar"},(d,i)->{if(i==0)pickVisible(true);else if(i==1)dateActions(selection());else extra.batch(selection());}).show();else pickVisible(true);});weight(bottom,other);
+   TextView del=button("Çöpe taşı",true,()->trash(selection(),true));del.setEnabled(!selected.isEmpty());del.setAlpha(selected.isEmpty()?.4f:1);weight(bottom,del);
+  }
+  action.addView(bottom);
+ }
+''')
+replace(m,'if(req==TRASH||req==RESTORE){selected.clear();','if(req==TRASH||req==RESTORE){selectionMode=false;selected.clear();')
+replace(m,'void syncAccess(){if(isDestroyed()||isFinishing())return;','void syncAccess(){if(isDestroyed()||isFinishing())return;selectionMode=false;')
+replace(m,'loading("Arşiv okunuyor…");selected.clear();','loading("Arşiv okunuyor…");selectionMode=false;selected.clear();')
+replace(m,'mark.setText(selected.contains(p.key)?"✓":p.favorite?"★":"");mark.setVisibility(selected.contains(p.key)||p.favorite?View.VISIBLE:View.GONE);','mark.setText(selected.contains(p.key)?"✓":p.favorite?"★":selectionMode?"○":"");mark.setBackground(bg(selected.contains(p.key)||p.favorite?ACC:BG,14));mark.setTextColor(selected.contains(p.key)||p.favorite?ON_ACC:INK);mark.setVisibility(selectionMode||selected.contains(p.key)||p.favorite?View.VISIBLE:View.GONE);')
+replace(m,'setBackground(bg(selected.contains(p.key)?SELECT:PANEL,10));','setBackground(bg(selected.contains(p.key)?SELECT:BG,10));')
+replace(m,'TextView d=text(desc,13,MUTED);add(hub,d,-1,-2);','')
+replace(m,'TextView b=text(subtitle,12,MUTED);b.setPadding(0,dp(5),0,0);l.addView(b);','')
+replace(m,'box.setPadding(dp(14),dp(12),dp(14),dp(12));','box.setPadding(dp(14),dp(15),dp(14),dp(15));box.setGravity(Gravity.CENTER_VERTICAL);')
+replace(m,'void openTab(int n){','void animateContent(){View target=hubOpen?hubScroll:grid;if(target==null)return;target.animate().cancel();target.setAlpha(.72f);target.setTranslationY(dp(5));target.animate().alpha(1f).translationY(0).setDuration(150).start();}\n void openTab(int n){')
+replace(m,'if(loadedTrash){load(false);}else refresh();}','if(loadedTrash){load(false);}else {refresh();animateContent();}}')
+replace(m,'void browse(int f){if(busy)return;hubOpen=false;search.setText("");switchFilter(f);}','void browse(int f){if(busy)return;hubOpen=false;search.setText("");switchFilter(f);animateContent();}')
+replace(v,'a.weight(controls,a.button("Araçlar",true,this::tools));','a.weight(controls,a.button("Araçlar",false,this::tools));a.weight(controls,a.button("Çöp",true,()->{MainActivity.Photo p=current();if(p.favorite&&!p.trashed){a.toast("Favori korunuyor.");return;}dialog.dismiss();a.trash(new ArrayList<>(Collections.singletonList(p)),!p.trashed);}));')
+replace(v,'if(result!=null)image.install(result);','if(result!=null){image.install(result);image.animate().cancel();image.setAlpha(.65f);image.animate().alpha(1f).setDuration(120).start();}')
+replace(m,'if(t==token&&dialog.isShowing())image.setImageBitmap(b);','if(t==token&&dialog.isShowing()){image.setImageBitmap(b);image.animate().cancel();image.setAlpha(.65f);image.animate().alpha(1f).setDuration(120).start();}')
+# Resource-backed selection count; preserve all safety messages and system prompts.
+resource("sb_selection_count","%1$d seçili · %2$s")
+ET.indent(strings)
+ET.ElementTree(strings).write(res/"values/sb_strings.xml",encoding="utf-8",xml_declaration=True)
