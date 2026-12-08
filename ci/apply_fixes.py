@@ -131,6 +131,8 @@ replace(m,' Review(ArrayList<Photo> photos){list=photos;}', ''' final class Revi
 
 # 12.0.3: opt-in automatic, read-only date indexing and clearer date conflicts.
 date=src/"DateEngine.java"
+# Zero is the missing-date sentinel, not a valid 1970 capture date.
+replace(date,"static boolean valid(long m){return m>=","static boolean valid(long m){return m!=0 && m>=")
 replace(date," public static String period(long m,boolean month)",''' public static boolean needsReview(long manual,long original,long filename,long taken,Result resolved){
   if(manual>0&&valid(manual))return false;
   if(resolved==null||resolved.confidence<3)return true;
@@ -159,7 +161,9 @@ replace(m,"if(rec.dateDone){p.original=rec.original;p.digitized=rec.digitized;}"
 replace(m,"dates=!stopped;if(visual)","dates=!stopped&&all.stream().allMatch(p->p.dateIndexed);if(visual)")
 replace(m,'for(Photo p:all){p.sig=null;p.exact="";p.similar="";p.suggestedDate=0;p.exactKeep=false;p.similarKeep=false;}finish(msg);','for(Photo p:all){p.dateIndexed=false;p.sig=null;p.exact="";p.similar="";p.suggestedDate=0;p.exactKeep=false;p.similarKeep=false;}finish(msg);')
 test=root/"tests/CoreTest.java"
-replace(test,'  check(DateEngine.period(d,false).equals("2017"),"yıl grubu");','''  check(DateEngine.needsReview(0,d,now,now,DateEngine.resolve(0,d,now,0,now,now,now)),"EXIF and transfer dates conflict");
+replace(test,'  check(DateEngine.period(d,false).equals("2017"),"yıl grubu");','''  check(!DateEngine.valid(0),"missing date is not Unix epoch");
+  check(DateEngine.valid(-86400000L),"real pre-1970 dates remain valid");
+  check(DateEngine.needsReview(0,d,now,now,DateEngine.resolve(0,d,now,0,now,now,now)),"EXIF and transfer dates conflict");
   check(DateEngine.needsReview(0,d,0,now,DateEngine.resolve(0,d,0,0,now,now,now)),"EXIF and media dates conflict");
   check(!DateEngine.needsReview(d,now,now,now,DateEngine.resolve(d,now,now,0,now,now,now)),"manual correction overrides conflicts");
   check(!DateEngine.needsReview(0,d,d,d,DateEngine.resolve(0,d,d,0,d,now,now)),"normal later file modification not conflict");
