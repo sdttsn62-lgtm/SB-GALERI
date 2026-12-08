@@ -39,9 +39,9 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 13; versionName '12.0.1'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 14; versionName '12.0.2'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
-replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
+replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
 rules=ET.Element("data-extraction-rules")
 for section in ("cloud-backup","device-transfer"):
@@ -66,20 +66,20 @@ fmt(e,'name+"  "+(p-initial)',"slider_value","%1$s  %2$d","name, p-initial")
 fmt(e,'"Video taraması: "+n+" / "+list.size()',"video_scan_progress","Video taraması: %1$d / %2$d","n, list.size()")
 fmt(l,'"Konum taraması: "+current+" / "+photos.size()',"location_scan_progress","Konum taraması: %1$d / %2$d","current, photos.size()")
 plain(m,"Fotoğraf erişimi kaldırıldı. Menüden yeniden izin verebilirsin.","access_removed")
-replace(m,'r.setText(""+i)','r.setText(Integer.toString(i))')
+replace(m,'r.setText(""+i)','r.setText(String.format(java.util.Locale.getDefault(),"%d",i))')
 plain(m,"Sade fotoğraf görünümü (dosya adlarını gizle)","compact_gallery")
-fmt(m,'"İçerik taraması: "+done+" / "+work.size()+" • "+errors+" hata"',"content_scan_progress","İçerik taraması: %1$d / %2$d • %3$d hata","done, work.size(), errors","")
-fmt(m,'shown.size()+" fotoğraf"+(group.isEmpty()?"":" • grup")+(album.isEmpty()?"":" • albüm")+(period.isEmpty()?"":" • "+period)+(filter==14&&category>=0?" • "+CategoryEngine.NAMES[category]:"")',"gallery_count","%1$d fotoğraf%2$s%3$s%4$s%5$s",'shown.size(), group.isEmpty()?"":getString(R.string.group_suffix), album.isEmpty()?"":getString(R.string.album_suffix), period.isEmpty()?"":getString(R.string.bullet_suffix,period), filter==14&&category>=0?getString(R.string.bullet_suffix,CategoryEngine.NAMES[category]):""',"")
+fmt(m,'"İçerik taraması: "+done+" / "+work.size()+" • "+errors+" hata"',"content_scan_progress","İçerik taraması: %1$d / %2$d • Hata: %3$d","done, work.size(), errors","")
+fmt(m,'shown.size()+" fotoğraf"+(group.isEmpty()?"":" • grup")+(album.isEmpty()?"":" • albüm")+(period.isEmpty()?"":" • "+period)+(filter==14&&category>=0?" • "+CategoryEngine.NAMES[category]:"")',"gallery_count","Fotoğraf: %1$d%2$s%3$s%4$s%5$s",'shown.size(), group.isEmpty()?"":getString(R.string.group_suffix), album.isEmpty()?"":getString(R.string.album_suffix), period.isEmpty()?"":getString(R.string.bullet_suffix,period), filter==14&&category>=0?getString(R.string.bullet_suffix,CategoryEngine.NAMES[category]):""',"")
 resource("group_suffix","\" • grup\"")
 resource("album_suffix","\" • albüm\"")
 resource("bullet_suffix","\" • %1$s\"")
 resource("limited_suffix","\"  ·  Sınırlı izin\"")
-fmt(m,'all.size()+" fotoğraf  ·  "+size(bytes)+(partial()?"  ·  Sınırlı izin":"")',"gallery_summary","%1$d fotoğraf  ·  %2$s%3$s",'all.size(), size(bytes), partial()?getString(R.string.limited_suffix):""',"")
-fmt(m,'"İncelenen "+done+" / "+snapshot.size()+" · "+reused+" hazır analiz"',"scan_progress","İncelenen %1$d / %2$d · %3$d hazır analiz","done, snapshot.size(), reused","")
+fmt(m,'all.size()+" fotoğraf  ·  "+size(bytes)+(partial()?"  ·  Sınırlı izin":"")',"gallery_summary","Fotoğraf: %1$d  ·  %2$s%3$s",'all.size(), size(bytes), partial()?getString(R.string.limited_suffix):""',"")
+fmt(m,'"İncelenen "+done+" / "+snapshot.size()+" · "+reused+" hazır analiz"',"scan_progress","İncelenen: %1$d / %2$d · Hazır analiz: %3$d","done, snapshot.size(), reused","")
 fmt(m,'"JPEG kopyaları: "+done+" / "+eligible.size()',"jpeg_progress","JPEG kopyaları: %1$d / %2$d","done, eligible.size()","")
-fmt(m,'marked.size()+" çöp adayı"',"review_marked","%1$d çöp adayı","marked.size()","")
+fmt(m,'marked.size()+" çöp adayı"',"review_marked","Çöp adayı: %1$d","marked.size()","")
 fmt(m,'"Fotoğraf "+(at+1)+" / "+list.size()',"review_heading","Fotoğraf %1$d / %2$d","at+1, list.size()","")
-fmt(m,'marked.size()+" aday • "+size(bytes)+" • sola aday / sağa koru"',"review_stats","%1$d aday • %2$s • sola aday / sağa koru","marked.size(), size(bytes)","")
+fmt(m,'marked.size()+" aday • "+size(bytes)+" • sola aday / sağa koru"',"review_stats","Aday: %1$d • %2$s • sola aday / sağa koru","marked.size(), size(bytes)","")
 resource("protected_suffix","\" • ★ Korunan\"")
 fmt(m,'p.name+"\n"+DateEngine.format(p.date.millis)+" • "+p.date.source+"\n"+p.w+" × "+p.h+" • "+size(p.size)+(p.favorite?" • ★ Korunan":"")'.replace("\n","\\n"),"review_info",r"%1$s\n%2$s • %3$s\n%4$d × %5$d • %6$s%7$s",'p.name, DateEngine.format(p.date.millis), p.date.source, p.w, p.h, size(p.size), p.favorite?getString(R.string.protected_suffix):""',"")
 plain(m,"İnceleme tamamlandı","review_done")
@@ -110,3 +110,21 @@ props=root/"gradle.properties"
 with props.open("a",encoding="utf-8") as f:
     f.write("\nandroid.useAndroidX=true\n")
 print("Reviewed SB GALERI fixes applied; no lint suppressions.")
+
+# Handle swipe directly in a named accessible view, rather than an external listener.
+replace(m,'image=new androidx.appcompat.widget.AppCompatImageView(new android.view.ContextThemeWrapper(MainActivity.this,themeId>=2?androidx.appcompat.R.style.Theme_AppCompat_Light:androidx.appcompat.R.style.Theme_AppCompat)){@Override public boolean performClick(){super.performClick();return true;}};','image=new ReviewImage();')
+replace(m,'image.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_DOWN){touchX=e.getX();touchY=e.getY();return true;}if(e.getAction()==MotionEvent.ACTION_UP){float dx=e.getX()-touchX,dy=e.getY()-touchY;if(Math.abs(dx)>dp(75)&&Math.abs(dx)>Math.abs(dy)*1.5f)decide(dx<0);else v.performClick();return true;}return true;});','')
+replace(m,' Review(ArrayList<Photo> photos){list=photos;}', ''' final class ReviewImage extends androidx.appcompat.widget.AppCompatImageView {
+  ReviewImage(){super(new android.view.ContextThemeWrapper(MainActivity.this,themeId>=2?androidx.appcompat.R.style.Theme_AppCompat_Light:androidx.appcompat.R.style.Theme_AppCompat));setClickable(true);}
+  @Override public boolean performClick(){super.performClick();return true;}
+  @Override public boolean onTouchEvent(MotionEvent e){
+   switch(e.getActionMasked()){
+    case MotionEvent.ACTION_DOWN: touchX=e.getX();touchY=e.getY();return true;
+    case MotionEvent.ACTION_UP: float dx=e.getX()-touchX,dy=e.getY()-touchY;
+     if(Math.abs(dx)>dp(75)&&Math.abs(dx)>Math.abs(dy)*1.5f)decide(dx<0);else performClick();return true;
+    case MotionEvent.ACTION_CANCEL:return true;
+    default:return true;
+   }
+  }
+ }
+ Review(ArrayList<Photo> photos){list=photos;}''')
