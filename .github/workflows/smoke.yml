@@ -9,11 +9,14 @@ on:
       build_run:
         description: Successful Android APK workflow run ID
         required: true
-        default: '48174367273'
+        default: '48175452098'
   push:
     branches: [main]
     paths:
       - '.github/workflows/smoke.yml'
+      - 'ci/smoke_android.py'
+      - 'ci/fixture/**'
+      - 'ci/build_fixture.sh'
 permissions:
   contents: read
   actions: read
@@ -35,7 +38,7 @@ jobs:
           name: SB-GALERI-APK
           path: apk
           github-token: ${{ github.token }}
-          run-id: ${{ github.event.workflow_run.id || inputs.build_run || '48174367273' }}
+          run-id: ${{ github.event.workflow_run.id || inputs.build_run || '48175452098' }}
       - name: Verify APK hash
         run: cd apk && sha256sum -c SHA256.txt
       - uses: actions/setup-java@v4
