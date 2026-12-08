@@ -8,7 +8,7 @@ on:
       - 'build.gradle'
       - 'settings.gradle'
       - '.github/workflows/android.yml'
-      - 'ci/**'
+      - 'ci/apply_fixes.py'
 permissions:
   contents: read
 jobs:
