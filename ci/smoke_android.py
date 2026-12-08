@@ -30,8 +30,12 @@ def wait_node(predicate, label, timeout=45):
     except Exception as e:
         print("Unable to collect UI:",e,flush=True)
     raise AssertionError("UI element not found: "+label)
+def normalize_button(s):
+    # Android uppercases dialog buttons according to the emulator locale.
+    # English and Turkish casing of I/İ/ı must identify the same button.
+    return s.casefold().replace("\u0307","").replace("ı","i")
 def find(label, timeout=45):
-    return wait_node(lambda n: label in (n.get("text"),n.get("content-desc")) or (n.get("class")=="android.widget.Button" and (n.get("text") or "").casefold()==label.casefold()),label,timeout)
+    return wait_node(lambda n: label in (n.get("text"),n.get("content-desc")) or (n.get("class")=="android.widget.Button" and normalize_button(n.get("text") or "")==normalize_button(label)),label,timeout)
 def nav(label, heading):
     node=wait_node(lambda n:n.get("content-desc")==label and n.get("clickable")=="true",label)
     tap_node(node)
