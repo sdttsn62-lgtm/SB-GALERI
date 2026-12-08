@@ -114,16 +114,16 @@ jobs:
           set -euo pipefail
           mkdir -p release-output
           printf '%s\n' "$SB_SIGNING_MODE" > release-output/signing-mode.txt
-          cp project/app/build/outputs/apk/debug/app-debug.apk release-output/SB-GALERI-12.3.0.apk
+          cp project/app/build/outputs/apk/debug/app-debug.apk release-output/SB-GALERI-12.3.1.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/apksigner" verify --verbose --print-certs release-output/SB-GALERI-12.3.0.apk | tee release-output/certificate.txt
-          "$tools/aapt" dump permissions release-output/SB-GALERI-12.3.0.apk | tee release-output/permissions.txt
+          "$tools/apksigner" verify --verbose --print-certs release-output/SB-GALERI-12.3.1.apk | tee release-output/certificate.txt
+          "$tools/aapt" dump permissions release-output/SB-GALERI-12.3.1.apk | tee release-output/permissions.txt
           if grep -Fq 'android.permission.INTERNET' release-output/permissions.txt; then
             echo '::error::Unexpected INTERNET permission'
             exit 1
           fi
-          "$tools/aapt" dump badging release-output/SB-GALERI-12.3.0.apk > release-output/app-info.txt
-          (cd release-output && sha256sum SB-GALERI-12.3.0.apk > SHA256.txt)
+          "$tools/aapt" dump badging release-output/SB-GALERI-12.3.1.apk > release-output/app-info.txt
+          (cd release-output && sha256sum SB-GALERI-12.3.1.apk > SHA256.txt)
           echo '${{ steps.lint.outcome }}' > release-output/lint-status.txt
       - uses: actions/upload-artifact@v4
         with:

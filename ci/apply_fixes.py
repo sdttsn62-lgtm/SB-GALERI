@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 19; versionName '12.3.0'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 20; versionName '12.3.1'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -392,3 +392,9 @@ replace(m,'tile("Hızlı temizle","Sağa koru, sola çöp adayı","Başla",this:
 replace(m,'tile("Videolar","WhatsApp, büyük videolar ve benzerlik","",extra::videos);tile("Çöp kutusu","Android üzerinden geri yükle","",()->browse(10));','tile("Videolar","WhatsApp, büyük videolar ve benzerlik","",extra::videos);')
 # Keep useful menu functions without putting the product name on the page.
 replace(m,'setTitle("SB Galeri araçları")','setTitle("Ayarlar ve araçlar")')
+
+# 12.3.1: Android 16 compact-screen audit showed a wrapped library heading.
+# Keep 48dp touch targets, while reducing the title to a single adaptive line.
+replace(m,'title=text("Fotoğraflar",20,INK);title.setTypeface(null,Typeface.BOLD);labels.addView(title);','title=text("Fotoğraflar",17,INK);title.setTypeface(null,Typeface.BOLD);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setAutoSizeTextTypeUniformWithConfiguration(12,17,1,android.util.TypedValue.COMPLEX_UNIT_SP);labels.addView(title);')
+# Keep the archive grid content dominant and avoid truncating long filter titles.
+replace(m,'title.setText(hubOpen?new String[]{"Fotoğraflar","Albümler","Temizlik","Tarih onarımı"}[tab]:filter==0?"Fotoğraflar":FILTERS[filter]);','String screenTitle=hubOpen?new String[]{"Fotoğraflar","Albümler","Temizlik","Tarih"}[tab]:filter==0?"Fotoğraflar":FILTERS[filter];title.setText(screenTitle);title.setContentDescription(screenTitle);')
