@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 16; versionName '12.1.0'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 17; versionName '12.2.0'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -240,3 +240,88 @@ replace(m,'if(t==token&&dialog.isShowing())image.setImageBitmap(b);','if(t==toke
 resource("sb_selection_count","%1$d seçili · %2$s")
 ET.indent(strings)
 ET.ElementTree(strings).write(res/"values/sb_strings.xml",encoding="utf-8",xml_declaration=True)
+
+# 12.2: visual albums, restrained icon navigation, range selection, immersive viewer.
+# Native vector icons are original geometric marks, not copied vendor branding.
+for name,path in {
+ "library":"M3,3H10V10H3ZM14,3H21V10H14ZM3,14H10V21H3ZM14,14H21V21H14Z",
+ "albums":"M3,6H8L10,8H21V20H3ZM3,6V4H9L11,6H21V8",
+ "clean":"M12,2L14.5,9.5L22,12L14.5,14.5L12,22L9.5,14.5L2,12L9.5,9.5Z",
+ "time":"M12,3A9,9 0,1 1,11.99 3M12,6V12L16,14"
+}.items():
+    (res/"drawable"/("sb_nav_"+name+".xml")).write_text(f'''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.65" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="{path}"/></vector>''',encoding="utf-8")
+replace(m,'String[] icons={"▦","▣","✧","◷"};','int[] icons={R.drawable.sb_nav_library,R.drawable.sb_nav_albums,R.drawable.sb_nav_clean,R.drawable.sb_nav_time};')
+replace(m,'TextView icon=text(icons[i],23,tab==i?ACC:MUTED);icon.setGravity(Gravity.CENTER);item.addView(icon);','ImageView icon=new ImageView(this);icon.setImageResource(icons[i]);icon.setColorFilter(tab==i?ACC:MUTED);item.addView(icon,new LinearLayout.LayoutParams(dp(23),dp(23)));')
+replace(m,'item.setBackground(bg(tab==i?PANEL:BG,14));','item.setBackground(bg(tab==i?SELECT:BG,16));item.setSelected(tab==i);')
+replace(m,'grid=new GridView(this);','grid=new SelectGrid();')
+replace(m,'grid.setHorizontalSpacing(dp(3));grid.setVerticalSpacing(dp(3));','grid.setHorizontalSpacing(dp(2));grid.setVerticalSpacing(dp(2));')
+replace(m,'setPadding(dp(3),dp(3),dp(3),dp(4));im=new ImageView','setPadding(dp(1),dp(1),dp(1),dp(1));im=new ImageView')
+replace(m,'dp(28+3*(columns-1)))/columns-dp(6)','dp(16+2*(columns-1)))/columns-dp(2)')
+replace(m,'im.setBackground(bg(PANEL,9));','im.setBackground(bg(PANEL,4));')
+replace(m,'im.setBackground(bg(LINE,9));','im.setBackground(bg(LINE,4));')
+replace(m,'for(int i:new int[]{0,8,9,11,14,4,5,1,2,3,12,6,7,13,15,10})','for(int i:new int[]{0,8,4,5,11,14})')
+replace(m,'search.setHint("Ara · fotoğraf, yıl, belge, yazı");','search.setHint("Ara");')
+replace(m,'String[] names={"Gece · grafit ve turkuaz","Orman · koyu yeşil ve adaçayı","Porselen · açık ve petrol mavisi","Kum · sıcak bej ve bakır"};','String[] names={"Gece · şampanya","Orman · koyu yeşil ve adaçayı","Porselen · açık ve petrol mavisi","Kum · sıcak bej ve bakır"};')
+replace(m,'section("Koleksiyonlar","Klasörler ve akıllı albümler");','section("Koleksiyonlar","");albumCovers();')
+replace(m,' void drawHub(){', ''' void albumCovers(){
+  LinkedHashMap<String,Photo> covers=new LinkedHashMap<>();HashMap<String,Integer> totals=new HashMap<>();
+  for(Photo p:all){if(p.trashed)continue;totals.merge(p.path,1,Integer::sum);Photo old=covers.get(p.path);if(old==null||p.date.millis>old.date.millis)covers.put(p.path,p);}
+  ArrayList<Photo> sorted=new ArrayList<>(covers.values());sorted.sort(Comparator.comparingLong((Photo p)->p.date.millis).reversed());
+  LinearLayout row=null;
+  for(int i=0;i<Math.min(6,sorted.size());i++){
+   Photo p=sorted.get(i);if(i%2==0){row=horizontal();hub.addView(row);}
+   LinearLayout card=vertical();card.setPadding(dp(3),dp(3),dp(3),dp(6));ImageView cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);cover.setBackground(bg(PANEL,12));cover.setClipToOutline(true);card.addView(cover,new LinearLayout.LayoutParams(-1,dp(112)));
+   TextView name=text(albumName(p),14,INK);name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);add(card,name,-1,-2);add(card,text(String.valueOf(totals.get(p.path)),11,MUTED),-1,-2);
+   card.setContentDescription(albumName(p)+" · "+totals.get(p.path));card.setOnClickListener(view->{if(busy)return;selectionMode=false;selected.clear();hubOpen=false;filter=9;album=p.path;group="";period="";category=-1;search.setText("");renderChips();refresh();grid.setSelection(0);animateContent();});
+   weight(row,card);
+   if(i%2==0&&i==Math.min(6,sorted.size())-1)weight(row,new View(this));
+   if(hasPermission())thumbs.submit(()->{try{Bitmap b=getContentResolver().loadThumbnail(p.uri,new Size(320,240),null);runOnUiThread(()->{if(!isDestroyed()&&hasPermission()&&cover.isAttachedToWindow())cover.setImageBitmap(b);else b.recycle();});}catch(Exception ignored){}});
+  }
+ }
+ void drawHub(){''')
+replace(m,' void toggle(Photo p){',''' final class SelectGrid extends GridView{
+  float sx,sy;int anchor=-1,last=-1;boolean dragging,adding;
+  SelectGrid(){super(MainActivity.this);}
+  void extend(int pos){
+   if(pos<0||pos>=shown.size()||last==pos)return;
+   int from=Math.min(last,pos),to=Math.max(last,pos);
+   for(int i=Math.max(0,from);i<=to;i++){
+    Photo p=shown.get(i);if(p.favorite&&!p.trashed)continue;
+    if(adding)selected.add(p.key);else selected.remove(p.key);
+   }
+   last=pos;adapter.notifyDataSetChanged();updateAction();
+  }
+  @Override public boolean dispatchTouchEvent(MotionEvent e){
+   int type=e.getActionMasked();
+   if(type==MotionEvent.ACTION_DOWN){sx=e.getX();sy=e.getY();anchor=pointToPosition((int)sx,(int)sy);dragging=false;last=-1;}
+   if(type==MotionEvent.ACTION_MOVE&&selectionMode&&!busy&&e.getPointerCount()==1&&anchor>=0&&anchor<shown.size()){
+    float dx=Math.abs(e.getX()-sx),dy=Math.abs(e.getY()-sy);
+    if(!dragging&&dx>dp(12)&&dx>dy*1.4f){
+     dragging=true;adding=!selected.contains(shown.get(anchor).key);last=anchor;
+     MotionEvent cancelEvent=MotionEvent.obtain(e);cancelEvent.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancelEvent);cancelEvent.recycle();
+     Photo p=shown.get(anchor);if(!p.favorite||p.trashed){if(adding)selected.add(p.key);else selected.remove(p.key);}
+     adapter.notifyDataSetChanged();updateAction();
+    }
+    if(dragging){extend(pointToPosition((int)e.getX(),(int)e.getY()));return true;}
+   }
+   if(dragging){if(type==MotionEvent.ACTION_UP||type==MotionEvent.ACTION_CANCEL||type==MotionEvent.ACTION_POINTER_DOWN){dragging=false;anchor=-1;}return true;}
+   return super.dispatchTouchEvent(e);
+  }
+ }
+ void toggle(Photo p){''')
+# Preserve the non-destructive standard system confirmation. The gestures never delete files.
+replace(v,'TextView heading,details,star,prev,next,quality;','TextView heading,details,star,prev,next,quality;LinearLayout chromeTop,chromeNav,chromeActions;boolean immersive;')
+replace(v,'LinearLayout top=a.horizontal();','LinearLayout top=a.horizontal();chromeTop=top;')
+replace(v,'LinearLayout nav=a.horizontal();','LinearLayout nav=a.horizontal();chromeNav=nav;')
+replace(v,'LinearLayout controls=a.horizontal();','LinearLayout controls=a.horizontal();chromeActions=controls;')
+replace(v,'image.setContentDescription("Fotoğraf; çift dokunarak veya iki parmakla yakınlaştır");','image.setContentDescription("Fotoğraf; dokunarak araçları gizle, yana kaydırarak değiştir");image.setOnClickListener(view->toggleChrome());')
+replace(v,' void release(){',''' void toggleChrome(){
+  immersive=!immersive;int visibility=immersive?View.GONE:View.VISIBLE;
+  chromeTop.setVisibility(visibility);chromeNav.setVisibility(visibility);chromeActions.setVisibility(visibility);details.setVisibility(visibility);
+ }
+ void release(){''')
+replace(v,'@Override public boolean onSingleTapConfirmed(MotionEvent e){return true;}','@Override public boolean onSingleTapConfirmed(MotionEvent e){performClick();return true;}')
+replace(v,'if(action==MotionEvent.ACTION_UP&&!multi&&Math.abs(e.getX()-downX)<a.dp(8)&&Math.abs(e.getY()-downY)<a.dp(8))performClick();','')
+replace(v,'if(Math.abs(dx)>a.dp(72)&&Math.abs(dx)>Math.abs(dy)*1.5f)move(dx<0?1:-1);','if(Math.abs(dx)>a.dp(72)&&Math.abs(dx)>Math.abs(dy)*1.5f)move(dx<0?1:-1);else if(dy>a.dp(120)&&dy>Math.abs(dx)*1.5f)dialog.dismiss();')
+replace(v,'heading.setText(a.getString(R.string.viewer_heading, index+1, list.size(), p.name))','heading.setText(DateEngine.format(p.date.millis))')
+# Keep precise filename and EXIF information available from the existing info action.
