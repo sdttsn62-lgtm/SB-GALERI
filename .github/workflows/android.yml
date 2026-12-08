@@ -31,6 +31,16 @@ jobs:
           fi
           test -f project/app/build.gradle
           printf '\nandroid.useAndroidX=true\n' >> project/gradle.properties
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("project/app/src/main/java/com/mihenk/galeri/RetouchTools.java")
+          s = p.read_text(encoding="utf-8")
+          old = 'previous=pixels;pixels=out;dirty=true;draw();hint.setText("Rötuş uygulandı.'
+          new = 'previous=pixels;pixels=out;dirty=true;Session.this.draw();hint.setText("Rötuş uygulandı.'
+          if s.count(old) != 1:
+              raise SystemExit("Unexpected retouch source; review before patching")
+          p.write_text(s.replace(old,new), encoding="utf-8")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
