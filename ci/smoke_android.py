@@ -87,6 +87,7 @@ try:
     click("Akıllı tarama")
     wait_node(lambda n:(n.get("text") or "").startswith("Tarama tamamlandı"),"scan completed",120)
     click("Birebir kopyalar")
+    click("Tüm gruplar (1)")
     find("Fotoğraf: 2")
     wait_node(lambda n:(n.get("text") or "").startswith("KORU · "),"one protected duplicate")
     wait_node(lambda n:(n.get("text") or "").startswith("AYNI · "),"one duplicate candidate")
