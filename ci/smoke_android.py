@@ -94,6 +94,10 @@ def selection_gestures(names):
         return wait_node(lambda n:name in (n.get("content-desc") or "") and n.get("class")!="android.widget.GridView",name)
     click("Seç")
     wait_node(lambda n:(n.get("text") or "").startswith("0 seçili"),"empty selection mode")
+    tap_node(photo(names[0]))
+    wait_node(lambda n:(n.get("text") or "").startswith("1 seçili"),"single selection")
+    tap_node(photo(names[0]))
+    wait_node(lambda n:(n.get("text") or "").startswith("0 seçili"),"deselect retains selection mode")
     a=center(photo(names[0]));b=center(photo(names[1]))
     assert abs(a[1]-b[1])<abs(a[0]-b[0]),"Fixture photos must share a row"
     shell("input","swipe",str(a[0]),str(a[1]),str(b[0]),str(b[1]),"600")
@@ -187,7 +191,7 @@ try:
     launch()
     wait_node(lambda n: names[0] in (n.get("content-desc") or "") and "15.08.2017" in (n.get("content-desc") or ""),"2017 filename date")
     snapshot("initial")
-    if "12.2.0" in apks[0].name:
+    if "12.2." in apks[0].name:
         selection_gestures(names)
         verify_originals(base,names,expected)
     for label,heading in [("Albümler","Koleksiyonlar"),("Temizlik","Temizlik merkezi"),("Tarih","Tarih onarım merkezi"),("Fotoğraflar","Fotoğraf: 2")]:
@@ -206,7 +210,7 @@ try:
         actual=subprocess.check_output(["adb","exec-out","cat",base+"/"+name])
         assert hashlib.sha256(actual).hexdigest()==expected, "Scan changed original file"
     print("PASS: old filename date, duplicate detection, original byte preservation")
-    night_label="Gece · şampanya" if "12.2.0" in apks[0].name else "Gece · grafit ve turkuaz"
+    night_label="Gece · şampanya" if "12.2." in apks[0].name else "Gece · grafit ve turkuaz"
     for label,name in [("Orman · koyu yeşil ve adaçayı","forest"),("Porselen · açık ve petrol mavisi","porcelain"),("Kum · sıcak bej ve bakır","sand"),(night_label,"night")]:
         click("Görünüm ve tema")
         click(label)

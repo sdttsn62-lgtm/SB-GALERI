@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 17; versionName '12.2.0'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 18; versionName '12.2.1'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -198,28 +198,42 @@ replace(m,old,''' void pickVisible(boolean invert){
    if(p.favorite&&!p.trashed)continue;
    if(invert&&selected.contains(p.key))selected.remove(p.key);else selected.add(p.key);
   }
-  adapter.notifyDataSetChanged();updateAction();
+  selectionChanged();
+ }
+ TextView selectionCount,selectionPrimary; boolean selectionTrash;
+ void selectionChanged(){
+  for(int i=0;i<grid.getChildCount();i++){View child=grid.getChildAt(i);if(child instanceof Cell)((Cell)child).updateSelection();}
+  updateAction();
  }
  void updateAction(){
-  if(action==null)return;action.removeAllViews();
+  if(action==null)return;
   boolean choosing=!hubOpen&&!busy&&(selectionMode||!selected.isEmpty());
   navigation.setVisibility(choosing?View.GONE:View.VISIBLE);
   gridBar.setVisibility(!hubOpen&&!choosing?View.VISIBLE:View.GONE);
-  if(!choosing){action.setVisibility(View.GONE);return;}
+  search.setVisibility(!hubOpen&&!choosing?View.VISIBLE:View.GONE);
+  chipScroll.setVisibility(!hubOpen&&!choosing?View.VISIBLE:View.GONE);
+  if(!choosing){action.setVisibility(View.GONE);action.removeAllViews();selectionCount=null;selectionPrimary=null;return;}
+  boolean inTrash=filter==10;
+  if(selectionCount!=null&&selectionPrimary!=null&&selectionTrash==inTrash){updateSelectionCount();return;}
+  action.removeAllViews();selectionTrash=inTrash;
   action.setVisibility(View.VISIBLE);action.setOrientation(LinearLayout.VERTICAL);
   LinearLayout top=horizontal();top.setGravity(Gravity.CENTER_VERTICAL);
   TextView close=button("×",false,()->{selectionMode=false;selected.clear();refresh();});close.setContentDescription("Seçimi kapat");add(top,close,dp(44),dp(48));
-  long bytes=0;for(Photo p:selection())bytes+=p.size;
-  TextView n=text(getString(R.string.sb_selection_count,selected.size(),size(bytes)),14,INK);top.addView(n,new LinearLayout.LayoutParams(0,-2,1));
+  selectionCount=text("",14,INK);top.addView(selectionCount,new LinearLayout.LayoutParams(0,-2,1));
   TextView selectAll=button("Tümünü seç",false,()->pickVisible(false));selectAll.setContentDescription("Görünen fotoğrafların tümünü seç");add(top,selectAll,-2,dp(48));
   TextView more=button("•••",false,this::selectionMenu);more.setContentDescription("Seçim seçenekleri");add(top,more,dp(44),dp(48));action.addView(top);
   LinearLayout bottom=horizontal();
-  if(filter==10){TextView restore=button("Geri al",true,()->trash(selection(),false));restore.setEnabled(!selected.isEmpty());restore.setAlpha(selected.isEmpty()?.4f:1);weight(bottom,restore);}
+  if(filter==10){TextView restore=button("Geri al",true,()->trash(selection(),false));selectionPrimary=restore;weight(bottom,restore);}
   else {
    TextView other=button("Diğer",false,()->{if(!selected.isEmpty())new AlertDialog.Builder(this).setItems(new String[]{"Seçimi tersine çevir","Tarih","Diğer araçlar"},(d,i)->{if(i==0)pickVisible(true);else if(i==1)dateActions(selection());else extra.batch(selection());}).show();else pickVisible(true);});weight(bottom,other);
-   TextView del=button("Çöpe taşı",true,()->trash(selection(),true));del.setEnabled(!selected.isEmpty());del.setAlpha(selected.isEmpty()?.4f:1);weight(bottom,del);
+   TextView del=button("Çöpe taşı",true,()->trash(selection(),true));selectionPrimary=del;weight(bottom,del);
   }
-  action.addView(bottom);
+  action.addView(bottom);updateSelectionCount();
+ }
+ void updateSelectionCount(){
+  long bytes=0;int n=0;boolean actionable=false;
+  for(Photo p:shown)if(selected.contains(p.key)){n++;bytes+=p.size;if(selectionTrash||!p.favorite)actionable=true;}
+  selectionCount.setText(getString(R.string.sb_selection_count,n,size(bytes)));selectionPrimary.setEnabled(actionable);selectionPrimary.setAlpha(actionable?1f:.4f);
  }
 ''')
 replace(m,'if(req==TRASH||req==RESTORE){selected.clear();','if(req==TRASH||req==RESTORE){selectionMode=false;selected.clear();')
@@ -289,7 +303,7 @@ replace(m,' void toggle(Photo p){',''' final class SelectGrid extends GridView{
     Photo p=shown.get(i);if(p.favorite&&!p.trashed)continue;
     if(adding)selected.add(p.key);else selected.remove(p.key);
    }
-   last=pos;adapter.notifyDataSetChanged();updateAction();
+   last=pos;selectionChanged();
   }
   @Override public boolean dispatchTouchEvent(MotionEvent e){
    int type=e.getActionMasked();
@@ -300,7 +314,7 @@ replace(m,' void toggle(Photo p){',''' final class SelectGrid extends GridView{
      dragging=true;adding=!selected.contains(shown.get(anchor).key);last=anchor;
      MotionEvent cancelEvent=MotionEvent.obtain(e);cancelEvent.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancelEvent);cancelEvent.recycle();
      Photo p=shown.get(anchor);if(!p.favorite||p.trashed){if(adding)selected.add(p.key);else selected.remove(p.key);}
-     adapter.notifyDataSetChanged();updateAction();
+     selectionChanged();
     }
     if(dragging){extend(pointToPosition((int)e.getX(),(int)e.getY()));return true;}
    }
@@ -325,3 +339,13 @@ replace(v,'if(action==MotionEvent.ACTION_UP&&!multi&&Math.abs(e.getX()-downX)<a.
 replace(v,'if(Math.abs(dx)>a.dp(72)&&Math.abs(dx)>Math.abs(dy)*1.5f)move(dx<0?1:-1);','if(Math.abs(dx)>a.dp(72)&&Math.abs(dx)>Math.abs(dy)*1.5f)move(dx<0?1:-1);else if(dy>a.dp(120)&&dy>Math.abs(dx)*1.5f)dialog.dismiss();')
 replace(v,'heading.setText(a.getString(R.string.viewer_heading, index+1, list.size(), p.name))','heading.setText(DateEngine.format(p.date.millis))')
 # Keep precise filename and EXIF information available from the existing info action.
+
+# 12.2.1: selection must stay within the displayed set; avoid bitmap rebinds while dragging.
+replace(m,'selectionMode=true;updateAction();adapter.notifyDataSetChanged();','selectionMode=true;selectionChanged();')
+replace(m,'if(!selected.add(p.key))selected.remove(p.key);adapter.notifyDataSetChanged();updateAction();','if(!selected.add(p.key))selected.remove(p.key);selectionChanged();')
+replace(m,'ArrayList<Photo> selection(){ArrayList<Photo> list=new ArrayList<>();for(Photo p:all)','ArrayList<Photo> selection(){ArrayList<Photo> list=new ArrayList<>();for(Photo p:shown)')
+replace(m,'shown.sort(cmp);adapter.notifyDataSetChanged();','shown.sort(cmp);if(!selected.isEmpty()){HashSet<String> visible=new HashSet<>();for(Photo p:shown)visible.add(p.key);selected.retainAll(visible);}adapter.notifyDataSetChanged();')
+replace(m,'ImageView im;TextView label,sub,mark;Cell(){','ImageView im;TextView label,sub,mark;Photo boundPhoto;Cell(){')
+replace(m,'void bind(Photo p){if(thumbJob','void updateSelection(){Photo p=boundPhoto;if(p==null)return;setBackground(bg(selected.contains(p.key)?SELECT:BG,10));mark.setText(selected.contains(p.key)?"✓":p.favorite?"★":selectionMode?"○":"");mark.setBackground(bg(selected.contains(p.key)||p.favorite?ACC:BG,14));mark.setTextColor(selected.contains(p.key)||p.favorite?ON_ACC:INK);mark.setVisibility(selectionMode||selected.contains(p.key)||p.favorite?View.VISIBLE:View.GONE);label.setText(getString(R.string.gallery_item_label, selected.contains(p.key)?getString(R.string.selected_prefix):"", p.favorite?getString(R.string.favorite_prefix):"", p.name));}void bind(Photo p){boundPhoto=p;if(thumbJob')
+replace(m,'setBackground(bg(selected.contains(p.key)?SELECT:BG,10));String thumbKey','updateSelection();String thumbKey')
+# Preserve UI position, decode job, and thumbnail when only the selection state changes.
