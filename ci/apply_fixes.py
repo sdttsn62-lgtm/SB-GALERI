@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Apply reviewed source corrections to the original 12.0 archive. Fail closed on drift."""
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+root=Path(sys.argv[1])
+src=root/"app/src/main/java/com/mihenk/galeri"
+res=root/"app/src/main/res"
+def replace(path,old,new,expected=1):
+    s=path.read_text(encoding="utf-8")
+    if s.count(old)!=expected:
+        raise SystemExit(f"Unexpected {path.name}: {old[:100]!r} ({s.count(old)} != {expected})")
+    path.write_text(s.replace(old,new),encoding="utf-8")
+
+m=src/"MainActivity.java"
+v=src/"PhotoViewer.java"
+r=src/"RetouchTools.java"
+# Avoid magic numeric IDs; use Android-generated IDs and stable child indices.
+replace(m,"r.setId(100+i)","r.setId(View.generateViewId())")
+replace(m,"themes.check(100+themeId)","themes.check(themes.getChildAt(Math.max(0,Math.min(names.length-1,themeId))).getId())")
+replace(m,"r.setId(200+i)","r.setId(View.generateViewId())")
+replace(m,"cols.check(200+columns)","cols.check(cols.getChildAt(Math.max(0,Math.min(3,columns-2))).getId())")
+replace(m,"themes.getCheckedRadioButtonId()-100","themes.indexOfChild(themes.findViewById(themes.getCheckedRadioButtonId()))")
+replace(m,"cols.getCheckedRadioButtonId()-200","2+cols.indexOfChild(cols.findViewById(cols.getCheckedRadioButtonId()))")
+# Use AppCompat widget in explicitly compatible dialog context; preserve platform activity themes.
+replace(v,"final class ZoomImage extends ImageView","final class ZoomImage extends androidx.appcompat.widget.AppCompatImageView")
+replace(v,"ZoomImage(){super(a);","ZoomImage(){super(new android.view.ContextThemeWrapper(a,a.themeId>=2?androidx.appcompat.R.style.Theme_AppCompat_Light:androidx.appcompat.R.style.Theme_AppCompat));")
+replace(v,"@Override public boolean onSingleTapConfirmed(MotionEvent e){performClick();return true;}","@Override public boolean onSingleTapConfirmed(MotionEvent e){return true;}")
+replace(v,"if(action==MotionEvent.ACTION_UP&&!multi&&scale<=1.01f){","if(action==MotionEvent.ACTION_UP&&!multi&&Math.abs(e.getX()-downX)<a.dp(8)&&Math.abs(e.getY()-downY)<a.dp(8))performClick();if(action==MotionEvent.ACTION_UP&&!multi&&scale<=1.01f){")
+replace(m,"image=new ImageView(MainActivity.this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);","image=new ImageView(MainActivity.this){@Override public boolean performClick(){super.performClick();return true;}};image.setContentDescription(\"İncelenen fotoğraf. Çöp adayı ve Koru düğmeleriyle de karar verebilirsiniz.\");image.setScaleType(ImageView.ScaleType.FIT_CENTER);")
+replace(r,"public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()!=MotionEvent.ACTION_DOWN)return true;","@Override public boolean performClick(){super.performClick();return true;}\n   @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()!=MotionEvent.ACTION_UP)return true;")
+replace(r,"return true;int x=Math.min(w-1","return true;performClick();int x=Math.min(w-1")
+# The previous CI patch is now part of this versioned source fix.
+replace(r,'previous=pixels;pixels=out;dirty=true;draw();hint.setText("Rötuş uygulandı.','previous=pixels;pixels=out;dirty=true;Session.this.draw();hint.setText("Rötuş uygulandı.')
+# Use maintained AndroidX Exif implementation explicitly rather than platform variant.
+for p in src.glob("*.java"):
+    s=p.read_text(encoding="utf-8")
+    if "android.media.ExifInterface" in s:
+        p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
+replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
+# Explicitly prevent device transfers and cloud backup of private vault/key metadata.
+replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
+(res/"xml").mkdir(exist_ok=True)
+rules=ET.Element("data-extraction-rules")
+for section in ("cloud-backup","device-transfer"):
+    node=ET.SubElement(rules,section)
+    for domain in ("root","file","database","sharedpref","external","device_root","device_file","device_database","device_sharedpref"):
+        ET.SubElement(node,"exclude",domain=domain,path=".")
+ET.ElementTree(rules).write(res/"xml/sb_data_extraction_rules.xml",encoding="utf-8",xml_declaration=True)
+# Move flagged Turkish UI strings into Android resources, not lint suppressions.
+strings=ET.Element("resources")
+def resource(key,value):
+    ET.SubElement(strings,"string",name=key).text=value
+def fmt(p,old,key,value,args="",ctx="a"):
+    resource(key,value)
+    expr=(ctx+"." if ctx else "")+"getString(R.string."+key+(", "+args if args else "")+")"
+    replace(p,"setText("+old+")","setText("+expr+")")
+def plain(p,old,key,ctx="a",expected=1):
+    resource(key,old)
+    replace(p,'setText("'+old+'")',"setText(R.string."+key+")",expected)
+e=src/"ExtraTools.java"
+l=src/"LocationAlbums.java"
+fmt(e,'name+"  "+(p-initial)',"slider_value","%1$s  %2$d","name, p-initial")
+fmt(e,'"Video taraması: "+n+" / "+list.size()',"video_scan_progress","Video taraması: %1$d / %2$d","n, list.size()")
+fmt(l,'"Konum taraması: "+current+" / "+photos.size()',"location_scan_progress","Konum taraması: %1$d / %2$d","current, photos.size()")
+plain(m,"Fotoğraf erişimi kaldırıldı. Menüden yeniden izin verebilirsin.","access_removed")
+replace(m,'r.setText(""+i)','r.setText(Integer.toString(i))')
+plain(m,"Sade fotoğraf görünümü (dosya adlarını gizle)","compact_gallery")
+fmt(m,'"İçerik taraması: "+done+" / "+work.size()+" • "+errors+" hata"',"content_scan_progress","İçerik taraması: %1$d / %2$d • %3$d hata","done, work.size(), errors","")
+fmt(m,'shown.size()+" fotoğraf"+(group.isEmpty()?"":" • grup")+(album.isEmpty()?"":" • albüm")+(period.isEmpty()?"":" • "+period)+(filter==14&&category>=0?" • "+CategoryEngine.NAMES[category]:"")',"gallery_count","%1$d fotoğraf%2$s%3$s%4$s%5$s",'shown.size(), group.isEmpty()?"":getString(R.string.group_suffix), album.isEmpty()?"":getString(R.string.album_suffix), period.isEmpty()?"":getString(R.string.bullet_suffix,period), filter==14&&category>=0?getString(R.string.bullet_suffix,CategoryEngine.NAMES[category]):""',"")
+resource("group_suffix","\" • grup\"")
+resource("album_suffix","\" • albüm\"")
+resource("bullet_suffix","\" • %1$s\"")
+resource("limited_suffix","\"  ·  Sınırlı izin\"")
+fmt(m,'all.size()+" fotoğraf  ·  "+size(bytes)+(partial()?"  ·  Sınırlı izin":"")',"gallery_summary","%1$d fotoğraf  ·  %2$s%3$s",'all.size(), size(bytes), partial()?getString(R.string.limited_suffix):""',"")
+fmt(m,'"İncelenen "+done+" / "+snapshot.size()+" · "+reused+" hazır analiz"',"scan_progress","İncelenen %1$d / %2$d · %3$d hazır analiz","done, snapshot.size(), reused","")
+fmt(m,'"JPEG kopyaları: "+done+" / "+eligible.size()',"jpeg_progress","JPEG kopyaları: %1$d / %2$d","done, eligible.size()","")
+fmt(m,'marked.size()+" çöp adayı"',"review_marked","%1$d çöp adayı","marked.size()","")
+fmt(m,'"Fotoğraf "+(at+1)+" / "+list.size()',"review_heading","Fotoğraf %1$d / %2$d","at+1, list.size()","")
+fmt(m,'marked.size()+" aday • "+size(bytes)+" • sola aday / sağa koru"',"review_stats","%1$d aday • %2$s • sola aday / sağa koru","marked.size(), size(bytes)","")
+resource("protected_suffix","\" • ★ Korunan\"")
+fmt(m,'p.name+"\n"+DateEngine.format(p.date.millis)+" • "+p.date.source+"\n"+p.w+" × "+p.h+" • "+size(p.size)+(p.favorite?" • ★ Korunan":"")'.replace("\n","\\n"),"review_info",r"%1$s\n%2$s • %3$s\n%4$d × %5$d • %6$s%7$s",'p.name, DateEngine.format(p.date.millis), p.date.source, p.w, p.h, size(p.size), p.favorite?getString(R.string.protected_suffix):""',"")
+plain(m,"İnceleme tamamlandı","review_done")
+plain(m,"Bitir ile onay ekranına geçin veya geri alın.","review_finish_hint")
+fmt(m,'(selected.contains(p.key)?"✓ ":"")+(p.favorite?"★ ":"")+p.name',"gallery_item_label","%1$s%2$s%3$s",'selected.contains(p.key)?getString(R.string.selected_prefix):"", p.favorite?getString(R.string.favorite_prefix):"", p.name',"")
+resource("selected_prefix","\"✓ \"")
+resource("favorite_prefix","\"★ \"")
+fmt(v,'(index+1)+" / "+list.size()+"  ·  "+p.name',"viewer_heading","%1$d / %2$d  ·  %3$s","index+1, list.size(), p.name")
+fmt(v,'DateEngine.format(p.date.millis)+" · "+p.date.source+"\\n"+p.w+" × "+p.h+" · "+a.size(p.size)+" · Açılıyor…"',"viewer_loading",r"%1$s · %2$s\n%3$d × %4$d · %5$s · Açılıyor…","DateEngine.format(p.date.millis), p.date.source, p.w, p.h, a.size(p.size)")
+resource("viewer_failed","\" · Görüntü açılamadı\"")
+resource("viewer_zoom","\" · Çift dokun / yakınlaştır\"")
+fmt(v,'DateEngine.format(p.date.millis)+" · "+p.date.source+"\\n"+p.w+" × "+p.h+" · "+a.size(p.size)+(result==null?" · Görüntü açılamadı":" · Çift dokun / yakınlaştır")',"viewer_details",r"%1$s · %2$s\n%3$d × %4$d · %5$s%6$s","DateEngine.format(p.date.millis), p.date.source, p.w, p.h, a.size(p.size), a.getString(result==null?R.string.viewer_failed:R.string.viewer_zoom)")
+fmt(v,'DateEngine.format(p.date.millis)+" · "+full.getWidth()+" × "+full.getHeight()+" · Tam çözünürlük"',"viewer_full","%1$s · %2$d × %3$d · Tam çözünürlük","DateEngine.format(p.date.millis), full.getWidth(), full.getHeight()")
+plain(v,"HD","viewer_hd",expected=2)
+plain(v,"Tam","viewer_original")
+for key,value in [
+ ("retouch_source","Temiz bir bölgeye dokun."),
+ ("retouch_working","İyileştirme uygulanıyor…"),
+ ("retouch_done","İşlem uygulandı. Önce / sonra ile karşılaştır."),
+ ("retouch_failed","İyileştirme yapılamadı."),
+ ("retouch_source_selected","Kaynak seçildi. Şimdi lekeye dokun."),
+ ("retouch_applied","Rötuş uygulandı. Yeni kaynak seçebilir veya geri alabilirsin."),
+ ("retouch_apply_failed","Rötuş yapılamadı.")]:
+    plain(r,value,key)
+ET.indent(strings)
+ET.ElementTree(strings).write(res/"values/sb_strings.xml",encoding="utf-8",xml_declaration=True)
+props=root/"gradle.properties"
+with props.open("a",encoding="utf-8") as f:
+    f.write("\nandroid.useAndroidX=true\n")
+print("Reviewed SB GALERI fixes applied; no lint suppressions.")
