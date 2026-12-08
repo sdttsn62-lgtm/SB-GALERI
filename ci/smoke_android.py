@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Non-destructive Android UI smoke tests on an empty, disposable emulator."""
 import pathlib, re, subprocess, time, xml.etree.ElementTree as ET
-import hashlib, struct, zlib
+import hashlib, struct, zlib, shlex
 
 pkg="com.mihenk.galeri"
 out=pathlib.Path("smoke-output")
@@ -66,8 +66,24 @@ def fixture():
     for name in names:
         p=out/name
         p.write_bytes(data)
-        adb("push",str(p),base+"/"+name)
-        shell("am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file://"+base+"/"+name)
+        # Publish fixtures through the same MediaStore API used by ordinary apps.
+        collection="content://media/external_primary/images/media"
+        inserted=shell("content","insert","--uri",collection,"--bind","_display_name:s:"+name,"--bind","mime_type:s:image/png","--bind","relative_path:s:Pictures/SB-Smoke/","--bind","is_pending:i:1")
+        print("Fixture insert:",inserted,flush=True)
+        match=re.search(r"content://[^\s]+/\d+",inserted)
+        if not match:
+            # Some Android content clients do not print the insert URI.
+            result=shell("content","query","--uri",collection,"--projection","_id:_display_name","--where",shlex.quote("_display_name='"+name+"'"))
+            match_id=re.search(r"_id=(\d+)",result)
+            if not match_id: raise AssertionError("Fixture insert ID unavailable: "+result)
+            uri=collection+"/"+match_id.group(1)
+        else:
+            uri=match.group(0)
+        subprocess.run(["adb","shell","-T","content","write","--uri",uri],input=data,check=True,timeout=60)
+        print("Fixture publish:",shell("content","update","--uri",uri,"--bind","is_pending:i:0"),flush=True)
+        row=shell("content","query","--uri",uri,"--projection","_display_name:mime_type:_size:is_pending:is_trashed")
+        print("Published fixture:",row,flush=True)
+        if "is_pending=0" not in row or name not in row: raise AssertionError("Fixture not published: "+row)
     expected=hashlib.sha256(data).hexdigest()
     # The gallery only opens after MediaStore has indexed both fixtures.
     until=time.monotonic()+60
@@ -91,8 +107,15 @@ try:
     base,names,expected=fixture()
     launch()
     # Query through the app's own UID to distinguish MediaStore visibility from UI loading.
-    query=shell("run-as",pkg,"content","query","--uri","content://media/external/images/media","--projection","_display_name:mime_type:_size:width:height")
-    print("MediaStore under app UID:",query,flush=True)
+    try:
+        query=shell("run-as",pkg,"content","query","--uri","content://media/external/images/media","--projection","_display_name:mime_type:_size:width:height")
+        print("MediaStore under app UID:",query,flush=True)
+    except subprocess.SubprocessError as e:
+        print("Optional app UID diagnostic unavailable:",e,flush=True)
+    # Explicit refresh ensures the gallery reloads even if scanner callbacks arrive late.
+    click("Diğer araçlar")
+    click("Arşivi yenile")
+    ready()
     wait_node(lambda n: names[0] in (n.get("content-desc") or "") and "15.08.2017" in (n.get("content-desc") or ""),"2017 filename date")
     snapshot("initial")
     for label,heading in [("Albümler","Koleksiyonlar"),("Temizlik","Temizlik merkezi"),("Tarih","Tarih onarım merkezi"),("Fotoğraflar","Fotoğraf: 2")]:
