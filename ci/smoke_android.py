@@ -79,7 +79,10 @@ def safe_trash_restore(base,names,expected):
     click("Tüm gruplar (1)")
     find("Fotoğraf: 2")
     click("Seç")
-    click("Tümü")
+    if any(n.get("text")=="Tümü" for n in ui().iter("node")):
+        click("Tümü")
+    else:
+        click("Görünenlerin tümünü seç (normal arşivde favoriler hariç)")
     click("Çöpe taşı")
     find("Çöp kutusuna taşı")
     wait_node(lambda n:"1 son kopya korundu." in (n.get("text") or ""),"last duplicate protected in confirmation")
@@ -174,7 +177,8 @@ try:
         actual=subprocess.check_output(["adb","exec-out","cat",base+"/"+name])
         assert hashlib.sha256(actual).hexdigest()==expected, "Scan changed original file"
     print("PASS: old filename date, duplicate detection, original byte preservation")
-    for label,name in [("Orman · koyu yeşil ve adaçayı","forest"),("Porselen · açık ve petrol mavisi","porcelain"),("Kum · sıcak bej ve bakır","sand"),("Gece · grafit ve turkuaz","night")]:
+    night_label="Gece · şampanya" if "12.2.0" in apks[0].name else "Gece · grafit ve turkuaz"
+    for label,name in [("Orman · koyu yeşil ve adaçayı","forest"),("Porselen · açık ve petrol mavisi","porcelain"),("Kum · sıcak bej ve bakır","sand"),(night_label,"night")]:
         click("Görünüm ve tema")
         click(label)
         click("UYGULA")
