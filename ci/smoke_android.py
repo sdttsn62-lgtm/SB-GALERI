@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Non-destructive Android UI smoke tests on an empty, disposable emulator."""
 import pathlib, re, subprocess, time, xml.etree.ElementTree as ET
-import hashlib, struct, zlib, shlex
+import hashlib
 
 pkg="com.mihenk.galeri"
 out=pathlib.Path("smoke-output")
@@ -54,45 +54,13 @@ def snapshot(name):
     (out/(name+".xml")).write_text(ET.tostring(ui(),encoding="unicode"),encoding="utf-8")
     (out/(name+".png")).write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"]))
 def fixture():
-    # Generate two byte-identical PNGs, without external packages or personal media.
-    def chunk(tag,data):
-        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
-    w=h=96
-    raw=b"".join(b"\x00"+bytes((x*2+y*3)%256 for x in range(w*3)) for y in range(h))
-    data=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b"")
-    names=["SBTEST_20170815_A.png","SBTEST_COPY.png"]
-    base="/sdcard/Pictures/SB-Smoke"
-    shell("mkdir","-p",base)
-    for name in names:
-        p=out/name
-        p.write_bytes(data)
-        # Publish fixtures through the same MediaStore API used by ordinary apps.
-        collection="content://media/external_primary/images/media"
-        inserted=shell("content","insert","--uri",collection,"--bind","_display_name:s:"+name,"--bind","mime_type:s:image/png","--bind","relative_path:s:Pictures/SB-Smoke/","--bind","is_pending:i:1")
-        print("Fixture insert:",inserted,flush=True)
-        match=re.search(r"content://[^\s]+/\d+",inserted)
-        if not match:
-            # Some Android content clients do not print the insert URI.
-            result=shell("content","query","--uri",collection,"--projection","_id:_display_name","--where",shlex.quote("_display_name='"+name+"'"))
-            match_id=re.search(r"_id=(\d+)",result)
-            if not match_id: raise AssertionError("Fixture insert ID unavailable: "+result)
-            uri=collection+"/"+match_id.group(1)
-        else:
-            uri=match.group(0)
-        subprocess.run(["adb","shell","-T","content","write","--uri",uri],input=data,check=True,timeout=60)
-        print("Fixture publish:",shell("content","update","--uri",uri,"--bind","is_pending:i:0"),flush=True)
-        row=shell("content","query","--uri",uri,"--projection","_display_name:mime_type:_size:is_pending:is_trashed")
-        print("Published fixture:",row,flush=True)
-        if "is_pending=0" not in row or name not in row: raise AssertionError("Fixture not published: "+row)
-    expected=hashlib.sha256(data).hexdigest()
-    # The gallery only opens after MediaStore has indexed both fixtures.
-    until=time.monotonic()+60
-    while time.monotonic()<until:
-        rows=shell("content","query","--uri","content://media/external/images/media","--projection","_display_name")
-        if all(name in rows for name in names): break
-        time.sleep(2)
-    else: raise AssertionError("Fixtures not indexed in MediaStore")
-    return base,names,expected
+    print(adb("install","fixture.apk",timeout=180),flush=True)
+    result=adb("shell","am","instrument","-w","com.sbgaleri.fixture/.SeedMedia",timeout=120)
+    print(result,flush=True)
+    match=re.search(r"fixture_sha256=([0-9a-f]{64})",result)
+    if not match or "INSTRUMENTATION_CODE: -1" not in result:
+        raise AssertionError("Native fixture instrumentation failed")
+    return "/sdcard/Pictures/SB-Smoke",["SBTEST_20170815_A.png","SBTEST_COPY.png"],match.group(1)
 try:
     apks=list(pathlib.Path("apk").glob("*.apk"))
     if len(apks)!=1: raise AssertionError("Exactly one APK expected")
@@ -106,16 +74,6 @@ try:
     shell("input","keyevent","82")
     base,names,expected=fixture()
     launch()
-    # Query through the app's own UID to distinguish MediaStore visibility from UI loading.
-    try:
-        query=shell("run-as",pkg,"content","query","--uri","content://media/external/images/media","--projection","_display_name:mime_type:_size:width:height")
-        print("MediaStore under app UID:",query,flush=True)
-    except subprocess.SubprocessError as e:
-        print("Optional app UID diagnostic unavailable:",e,flush=True)
-    # Explicit refresh ensures the gallery reloads even if scanner callbacks arrive late.
-    click("Diğer araçlar")
-    click("Arşivi yenile")
-    ready()
     wait_node(lambda n: names[0] in (n.get("content-desc") or "") and "15.08.2017" in (n.get("content-desc") or ""),"2017 filename date")
     snapshot("initial")
     for label,heading in [("Albümler","Koleksiyonlar"),("Temizlik","Temizlik merkezi"),("Tarih","Tarih onarım merkezi"),("Fotoğraflar","Fotoğraf: 2")]:
