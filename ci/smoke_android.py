@@ -89,6 +89,40 @@ def select_all_visible():
         if not nodes: raise AssertionError("Select-all action not found")
         tap_node(max(nodes,key=lambda n:int(re.findall(r"\d+",n.attrib["bounds"])[1])))
     wait_node(lambda n: re.match(r"^[1-9]\d* seçili",n.get("text") or "") is not None,"nonempty selection")
+def compact_layout(names):
+    # Check real UI geometry, not merely that the new APK installs.
+    def nodes():
+        return [n for n in ui().iter("node") if n.get("package")==pkg]
+    def bounds(n):
+        return tuple(map(int,re.findall(r"\d+",n.attrib["bounds"])))
+    def assert_clean():
+        tree=nodes()
+        assert not any(n.get("class")=="android.widget.EditText" for n in tree),"Search field visible without request"
+        assert not any("S B   G A L E R İ" in (n.get("text") or "") for n in tree),"Redundant app name visible"
+        assert not any((n.get("text") or "").startswith("Çekim tarihlerini doğrulamak") for n in tree),"Persistent help text visible"
+        assert not any(n.get("class")=="android.widget.HorizontalScrollView" for n in tree),"Persistent filter strip visible"
+    assert_clean()
+    first=wait_node(lambda n:any(name in (n.get("content-desc") or "") for name in names),"first photo")
+    height=max(bounds(n)[3] for n in nodes())
+    fraction=bounds(first)[1]/height
+    print(f"LAYOUT: first photo begins at {fraction:.1%} of content height",flush=True)
+    assert fraction<.25,"Gallery header takes more than a quarter of the screen"
+    snapshot("compact-library")
+    click("Ara")
+    wait_node(lambda n:n.get("class")=="android.widget.EditText","on-demand search field")
+    snapshot("compact-search")
+    click("Ara") if any(n.get("content-desc")=="Ara" for n in nodes()) else shell("input","keyevent","4")
+    # IME may consume the first back event; close search through the toolbar.
+    if any(n.get("class")=="android.widget.EditText" for n in nodes()):
+        tap_node(wait_node(lambda n:n.get("content-desc")=="Ara" and n.get("clickable")=="true","close search"))
+    assert_clean()
+    click("Filtre")
+    find("Fotoğrafları filtrele")
+    snapshot("compact-filter")
+    click("KAPAT")
+    assert_clean()
+    print("PASS: compact photo-first layout; search and filters only open on demand",flush=True)
+
 def selection_gestures(names):
     # Only run this on a version containing the range selection implementation.
     def center(n):
@@ -195,11 +229,15 @@ try:
     launch()
     wait_node(lambda n: names[0] in (n.get("content-desc") or "") and "15.08.2017" in (n.get("content-desc") or ""),"2017 filename date")
     snapshot("initial")
+    if "12.3." in apks[0].name:
+        compact_layout(names)
     if any(v in apks[0].name for v in ("12.2.","12.3.")):
         selection_gestures(names)
         verify_originals(base,names,expected)
     for label,heading in [("Albümler","Koleksiyonlar"),("Temizlik","Temizlik merkezi"),("Tarih","Tarih onarım merkezi"),("Fotoğraflar","Fotoğraf: 2")]:
         nav(label,heading)
+        if "12.3." in apks[0].name:
+            snapshot("screen-"+str(["Albümler","Temizlik","Tarih","Fotoğraflar"].index(label)))
     nav("Temizlik","Temizlik merkezi")
     click("Akıllı tarama")
     wait_node(lambda n:(n.get("text") or "").startswith("Tarama tamamlandı"),"scan completed",120)
