@@ -30,6 +30,7 @@ jobs:
             exit 1
           fi
           test -f project/app/build.gradle
+          printf '\nandroid.useAndroidX=true\n' >> project/gradle.properties
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
