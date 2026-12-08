@@ -1,0 +1,103 @@
+name: SB GALERI Android APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'SB_GALERI_12.0_Android.zip'
+      - 'app/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source package
+        run: |
+          set -euo pipefail
+          if [ -f SB_GALERI_12.0_Android.zip ]; then
+            mkdir -p project
+            unzip -q SB_GALERI_12.0_Android.zip -d project
+          elif [ -f app/build.gradle ]; then
+            mkdir -p project
+            cp -r app tests build.gradle settings.gradle project/
+          else
+            echo '::error::Upload SB_GALERI_12.0_Android.zip to the repository root first.'
+            exit 1
+          fi
+          test -f project/app/build.gradle
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Core and syntax tests
+        working-directory: project
+        run: |
+          bash tests/run.sh
+          bash tests/syntax.sh
+      - name: Optional stable APK signing
+        env:
+          KEY_B64: ${{ secrets.SB_SIGNING_KEY_B64 }}
+          KEY_PASSWORD: ${{ secrets.SB_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEY_B64" && -z "$KEY_PASSWORD" ]]; then
+            echo '::warning::Temporary debug signature. Do not uninstall an existing vault without a backup.'
+          elif [[ -z "$KEY_B64" || -z "$KEY_PASSWORD" ]]; then
+            echo '::error::Both signing secrets are required.'
+            exit 1
+          else
+            umask 077
+            printf '%s' "$KEY_B64" | base64 --decode > "$RUNNER_TEMP/sb-signing.p12"
+            keytool -list -storetype PKCS12 -keystore "$RUNNER_TEMP/sb-signing.p12" -storepass:env KEY_PASSWORD -alias sbgaleri >/dev/null
+            echo "SB_SIGNING_FILE=$RUNNER_TEMP/sb-signing.p12" >> "$GITHUB_ENV"
+          fi
+      - name: Compile APK
+        working-directory: project
+        env:
+          SB_SIGNING_PASSWORD: ${{ secrets.SB_SIGNING_PASSWORD }}
+        run: gradle --no-daemon --stacktrace assembleDebug
+      - name: Lint
+        working-directory: project
+        id: lint
+        continue-on-error: true
+        env:
+          SB_SIGNING_PASSWORD: ${{ secrets.SB_SIGNING_PASSWORD }}
+        run: gradle --no-daemon --stacktrace lintDebug
+      - name: Verify APK signature and permissions
+        run: |
+          set -euo pipefail
+          mkdir -p release-output
+          cp project/app/build/outputs/apk/debug/app-debug.apk release-output/SB-GALERI-12.0.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs release-output/SB-GALERI-12.0.apk | tee release-output/certificate.txt
+          "$tools/aapt" dump permissions release-output/SB-GALERI-12.0.apk | tee release-output/permissions.txt
+          if grep -Fq 'android.permission.INTERNET' release-output/permissions.txt; then
+            echo '::error::Unexpected INTERNET permission'
+            exit 1
+          fi
+          "$tools/aapt" dump badging release-output/SB-GALERI-12.0.apk > release-output/app-info.txt
+          (cd release-output && sha256sum SB-GALERI-12.0.apk > SHA256.txt)
+          echo '${{ steps.lint.outcome }}' > release-output/lint-status.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SB-GALERI-APK
+          path: release-output/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SB-GALERI-Lint
+          path: project/app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sb-signing.p12"
