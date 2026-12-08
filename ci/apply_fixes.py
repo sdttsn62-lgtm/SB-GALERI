@@ -28,7 +28,7 @@ replace(v,"final class ZoomImage extends ImageView","final class ZoomImage exten
 replace(v,"ZoomImage(){super(a);","ZoomImage(){super(new android.view.ContextThemeWrapper(a,a.themeId>=2?androidx.appcompat.R.style.Theme_AppCompat_Light:androidx.appcompat.R.style.Theme_AppCompat));")
 replace(v,"@Override public boolean onSingleTapConfirmed(MotionEvent e){performClick();return true;}","@Override public boolean onSingleTapConfirmed(MotionEvent e){return true;}")
 replace(v,"if(action==MotionEvent.ACTION_UP&&!multi&&scale<=1.01f){","if(action==MotionEvent.ACTION_UP&&!multi&&Math.abs(e.getX()-downX)<a.dp(8)&&Math.abs(e.getY()-downY)<a.dp(8))performClick();if(action==MotionEvent.ACTION_UP&&!multi&&scale<=1.01f){")
-replace(m,"image=new ImageView(MainActivity.this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);","image=new ImageView(MainActivity.this){@Override public boolean performClick(){super.performClick();return true;}};image.setContentDescription(\"İncelenen fotoğraf. Çöp adayı ve Koru düğmeleriyle de karar verebilirsiniz.\");image.setScaleType(ImageView.ScaleType.FIT_CENTER);")
+replace(m,"image=new ImageView(MainActivity.this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);","image=new androidx.appcompat.widget.AppCompatImageView(new android.view.ContextThemeWrapper(MainActivity.this,themeId>=2?androidx.appcompat.R.style.Theme_AppCompat_Light:androidx.appcompat.R.style.Theme_AppCompat)){@Override public boolean performClick(){super.performClick();return true;}};image.setContentDescription(\"İncelenen fotoğraf. Çöp adayı ve Koru düğmeleriyle de karar verebilirsiniz.\");image.setScaleType(ImageView.ScaleType.FIT_CENTER);")
 replace(r,"public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()!=MotionEvent.ACTION_DOWN)return true;","@Override public boolean performClick(){super.performClick();return true;}\n   @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()!=MotionEvent.ACTION_UP)return true;")
 replace(r,"return true;int x=Math.min(w-1","return true;performClick();int x=Math.min(w-1")
 # The previous CI patch is now part of this versioned source fix.
@@ -39,6 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 13; versionName '12.0.1'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
