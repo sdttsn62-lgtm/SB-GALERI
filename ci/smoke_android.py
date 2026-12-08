@@ -117,6 +117,24 @@ def safe_trash_restore(base,names,expected):
     verify_originals(base,names,expected)
     snapshot("restored")
     print("PASS: last copy protected, system-approved trash and restoration, both original hashes preserved",flush=True)
+def auto_exif_test(base):
+    # Seed a genuine JPEG only after the original duplicate/trash tests.
+    nav("Tarih","Tarih onarım merkezi")
+    click("Otomatik tarih kontrolü")
+    click("ETKİNLEŞTİR")
+    wait_node(lambda n:(n.get("text") or "")=="Açık","automatic EXIF indexing enabled",120)
+    result=adb("shell","am","instrument","-w","-r","-e","mode","exif","com.sbgaleri.fixture/.SeedMedia",timeout=120)
+    print(result,flush=True)
+    match=re.search(r"fixture_sha256=([0-9a-f]{64})",result)
+    if not match or "INSTRUMENTATION_CODE: -1" not in result:
+        raise AssertionError("Conflicting EXIF fixture could not be published")
+    shell("am","force-stop",pkg)
+    launch()
+    nav("Fotoğraflar","Fotoğraf: 3")
+    wait_node(lambda n:"SBEXIF_20241020.jpg" in (n.get("content-desc") or "") and "19.04.2012" in (n.get("content-desc") or ""),"EXIF date takes precedence over 2024 filename",120)
+    verify_originals(base,["SBEXIF_20241020.jpg"],match.group(1))
+    snapshot("automatic-exif")
+    print("PASS: automatic EXIF indexing on new archive entry, 2012 original date over 2024 filename, original bytes preserved",flush=True)
 def fixture():
     print(adb("install","fixture.apk",timeout=180),flush=True)
     result=adb("shell","am","instrument","-w","-r","com.sbgaleri.fixture/.SeedMedia",timeout=120)
@@ -171,6 +189,7 @@ try:
     shell("am","force-stop",pkg)
     launch()
     safe_trash_restore(base,names,expected)
+    auto_exif_test(base)
     crash=adb("logcat","-d","-b","crash")
     if re.search(r"Process:\s*"+re.escape(pkg)+r"\b",crash):
         raise AssertionError("Application crash found in logcat")

@@ -13,10 +13,47 @@ import java.io.OutputStream;
 import java.security.MessageDigest;
 
 public class SeedMedia extends Instrumentation {
-    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
+    private boolean exifMode;
+    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); exifMode=arguments!=null && "exif".equals(arguments.getString("mode")); start(); }
+    private void seedExif(Bundle result) throws Exception {
+        java.io.File file=java.io.File.createTempFile("sb-exif-", ".jpg",getTargetContext().getCacheDir());
+        byte[] data;
+        try{
+            Bitmap image=Bitmap.createBitmap(128,96,Bitmap.Config.ARGB_8888);
+            image.eraseColor(0xff367c85);
+            try(OutputStream stream=new java.io.FileOutputStream(file)){
+                if(!image.compress(Bitmap.CompressFormat.JPEG,95,stream))throw new IllegalStateException("JPEG encoding failed");
+            } finally {image.recycle();}
+            android.media.ExifInterface exif=new android.media.ExifInterface(file.getAbsolutePath());
+            exif.setAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL,"2012:04:19 12:30:00");
+            exif.setAttribute(android.media.ExifInterface.TAG_DATETIME,"2012:04:19 12:30:00");
+            exif.saveAttributes();
+            data=java.nio.file.Files.readAllBytes(file.toPath());
+        } finally {file.delete();}
+        ContentResolver resolver=getTargetContext().getContentResolver();
+        ContentValues values=new ContentValues();
+        values.put(MediaStore.Images.Media.DISPLAY_NAME,"SBEXIF_20241020.jpg");
+        values.put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg");
+        values.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/SB-Smoke/");
+        values.put(MediaStore.Images.Media.IS_PENDING,1);
+        Uri uri=resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),values);
+        if(uri==null)throw new IllegalStateException("EXIF fixture insert failed");
+        boolean done=false;
+        try{
+            try(OutputStream stream=resolver.openOutputStream(uri,"w")){if(stream==null)throw new IllegalStateException("No stream");stream.write(data);}
+            ContentValues publish=new ContentValues();publish.put(MediaStore.Images.Media.IS_PENDING,0);
+            if(resolver.update(uri,publish,null,null)!=1)throw new IllegalStateException("EXIF fixture publication failed");
+            done=true;
+        } finally {if(!done)resolver.delete(uri,null,null);}
+        StringBuilder hash=new StringBuilder();
+        for(byte b:MessageDigest.getInstance("SHA-256").digest(data))hash.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        result.putString("fixture_sha256",hash.toString());
+        result.putString("stream","Conflicting EXIF fixture published");
+    }
     @Override public void onStart() {
         Bundle result=new Bundle();
         try {
+            if(exifMode){seedExif(result);finish(-1,result);return;}
             Bitmap image=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);
             for(int y=0;y<96;y++) for(int x=0;x<96;x++)
                 image.setPixel(x,y,0xff000000|((x*2)&255)<<16|((y*2)&255)<<8|((x+y)&255));
