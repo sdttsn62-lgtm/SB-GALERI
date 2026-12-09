@@ -1055,27 +1055,29 @@ with run_script.open("a",encoding="utf-8") as f:
     f.write('\n( set -e; tmp=$(mktemp -d); trap \'rm -rf "$tmp"\' EXIT; javac -d "$tmp" app/src/main/java/com/mihenk/galeri/DiskPng.java app/src/main/java/com/mihenk/galeri/Orientation.java tests/DiskPngTest.java; java -cp "$tmp" com.mihenk.galeri.DiskPngTest )\n')
 
 # Platform instrumentation runner, no additional network permission.
-replace(root/"app/build.gradle","defaultConfig {","defaultConfig {\n testInstrumentationRunner 'android.test.InstrumentationTestRunner';\n")
+replace(root/"app/build.gradle","defaultConfig {","defaultConfig {\n testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner';\n")
 testdir=root/"app/src/androidTest/java/com/mihenk/galeri"
 testdir.mkdir(parents=True,exist_ok=True)
 (testdir/"AiRuntimeTest.java").write_text("""package com.mihenk.galeri;
-import android.test.InstrumentationTestCase;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.junit.Test;
+import static org.junit.Assert.*;
 import java.io.*;
 import java.nio.*;
-public class AiRuntimeTest extends InstrumentationTestCase {
+public class AiRuntimeTest {
  private byte[] asset(String name)throws Exception{
-  try(InputStream in=getInstrumentation().getTargetContext().getAssets().open("models/"+name);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+  try(InputStream in=InstrumentationRegistry.getInstrumentation().getTargetContext().getAssets().open("models/"+name);ByteArrayOutputStream out=new ByteArrayOutputStream()){
    byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toByteArray();
   }
  }
- public void testRestorationInference()throws Exception{
+ @Test public void testRestorationInference()throws Exception{
   try(RestorationModel m=new RestorationModel(asset("realesr-general-x4v3.onnx"))){
    float[] rgb=new float[12288];java.util.Arrays.fill(rgb,.5f);float[][][][] y=m.infer(rgb);
    assertEquals(256,y[0][0].length);assertEquals(256,y[0][0][0].length);
    for(float[][] c:y[0])for(float[] row:c)for(float v:row)assertTrue(Float.isFinite(v));
   }
  }
- public void testFaceInferenceRepeatability()throws Exception{
+ @Test public void testFaceInferenceRepeatability()throws Exception{
   byte[] data=asset("mobilefacenet.tflite");ByteBuffer model=ByteBuffer.allocateDirect(data.length).order(ByteOrder.nativeOrder());model.put(data).rewind();
   try(FaceEmbeddingModel m=new FaceEmbeddingModel(model,112,128)){
    ByteBuffer input=ByteBuffer.allocateDirect(3*112*112*4).order(ByteOrder.nativeOrder());for(int i=0;i<3*112*112;i++)input.putFloat((i%251)/250f);input.rewind();
@@ -1084,3 +1086,5 @@ public class AiRuntimeTest extends InstrumentationTestCase {
  }
 }
 """,encoding="utf-8")
+
+replace(root/"app/build.gradle","dependencies {","dependencies {\n androidTestImplementation 'androidx.test:runner:1.6.2'\n androidTestImplementation 'junit:junit:4.13.2'\n")
