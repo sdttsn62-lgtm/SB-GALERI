@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.4.2'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 49; versionName '12.4.20'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 50; versionName '12.4.21'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -1098,3 +1098,24 @@ for node in list(tree.getroot()):
 for key,value in [("sb_ai_progress","%1$d / %2$d"),("sb_ai_saved_hint","Yüzler inceleniyor… Kayıtlı gruplar için dokunun.")]:
     ET.SubElement(tree.getroot(),"string",{"name":key}).text=value
 tree.write(strings_path,encoding="utf-8",xml_declaration=True)
+
+# Turkish count resource uses Android quantity selection.
+tree=ET.parse(strings_path)
+for node in list(tree.getroot()):
+    if node.get("name")=="sb_selection_count":
+        tree.getroot().remove(node)
+plural=ET.SubElement(tree.getroot(),"plurals",{"name":"sb_selection_count"})
+for quantity in ("one","other"):
+    ET.SubElement(plural,"item",{"quantity":quantity}).text="%1$d seçili · %2$s"
+tree.write(strings_path,encoding="utf-8",xml_declaration=True)
+replace(m,"getString(R.string.sb_selection_count,n,size(bytes))","getResources().getQuantityString(R.plurals.sb_selection_count,n,n,size(bytes))")
+# Exercise repeated real inference, record elapsed time without hardware-specific claims.
+p=testdir/"AiRuntimeTest.java"
+replace(p," @Test public void testFaceInferenceRepeatability()", """ @Test public void testRestorationRepeatedInference()throws Exception{
+  try(RestorationModel m=new RestorationModel(asset("realesr-general-x4v3.onnx"))){
+   float[] rgb=new float[12288];long start=android.os.SystemClock.elapsedRealtime();
+   for(int i=0;i<8;i++){java.util.Arrays.fill(rgb,i/8f);float[][][][] y=m.infer(rgb);assertEquals(256,y[0][0].length);assertTrue(Float.isFinite(y[0][128][128]));}
+   android.util.Log.i("SBPerformance","8 restoration tiles ms="+(android.os.SystemClock.elapsedRealtime()-start));
+  }
+ }
+ @Test public void testFaceInferenceRepeatability()""".replace("y[0][128][128]","y[0][0][128][128]"))
