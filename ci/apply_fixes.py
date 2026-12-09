@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 46; versionName '12.4.17'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 47; versionName '12.4.18'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -949,5 +949,76 @@ final class DiskPng implements Closeable {
   chunk("IEND",new byte[0],0);out.flush();finished=true;
  }
  public void close()throws IOException{try{out.close();}finally{deflater.end();}}
+}
+""",encoding="utf-8")
+
+# Replace the RAM-only preview with regional decoding and a disk-backed PNG.
+(src/"RestorationPreview.java").write_text("""package com.mihenk.galeri;
+import android.app.*;
+import android.graphics.*;
+import android.net.Uri;
+import java.io.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+final class RestorationPreview {
+ static void show(MainActivity a,Uri uri){
+  new AlertDialog.Builder(a).setTitle("AI restorasyon 4×").setMessage("Tam boyutlu PNG kopyası oluşturulur. İşlem uzun sürebilir ve disk alanı kullanır.").setNegativeButton("İptal",null).setPositiveButton("Başlat",(d,n)->run(a,uri)).show();
+ }
+ private static void run(MainActivity a,Uri uri){
+  AtomicBoolean cancel=new AtomicBoolean();
+  ProgressDialog progress=new ProgressDialog(a);progress.setMessage("AI işleniyor…");progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(100);progress.setCancelable(false);progress.setButton(ProgressDialog.BUTTON_NEGATIVE,"İptal",(d,n)->cancel.set(true));progress.show();
+  new Thread(()->{
+   File temp=null;boolean ok=false;
+   try{
+    temp=File.createTempFile("sb-ai-",".png",a.getCacheDir());
+    byte[] bytes;
+    try(InputStream in=a.getAssets().open("models/realesr-general-x4v3.onnx");ByteArrayOutputStream out=new ByteArrayOutputStream()){
+     byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>16000000)throw new IOException("model size");}bytes=out.toByteArray();
+    }
+    try(android.os.ParcelFileDescriptor fd=a.getContentResolver().openFileDescriptor(uri,"r");RestorationModel model=new RestorationModel(bytes)){
+     if(fd==null)throw new IOException("source");
+     BitmapRegionDecoder decoder=BitmapRegionDecoder.newInstance(fd.getFileDescriptor(),false);
+     try{
+      int w=decoder.getWidth(),h=decoder.getHeight();
+      if(w<1||h<1||w>8192||h>8192||(long)w*h>24000000L)throw new IOException("image limit");
+      long estimate=(long)w*h*48+16000000L;
+      if(a.getCacheDir().getUsableSpace()<estimate*2)throw new IOException("disk space");
+      try(DiskPng png=new DiskPng(temp,w*4,h*4)){
+       for(int top=0;top<h;top+=32){
+        int th=Math.min(32,h-top)*4;int[] strip=new int[w*4*th];
+        for(int left=0;left<w;left+=32){
+         if(cancel.get()||a.isDestroyed()||a.isFinishing())throw new IOException("cancelled");
+         int x0=Math.max(0,left-16),y0=Math.max(0,top-16),x1=Math.min(w,left+48),y1=Math.min(h,top+48);
+         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inPreferredConfig=Bitmap.Config.ARGB_8888;
+         Bitmap tile=decoder.decodeRegion(new Rect(x0,y0,x1,y1),opts);if(tile==null)throw new IOException("region");
+         float[] rgb=new float[12288];
+         try{for(int y=0;y<64;y++)for(int x=0;x<64;x++){int p=tile.getPixel(Math.max(0,Math.min(tile.getWidth()-1,left+x-16-x0)),Math.max(0,Math.min(tile.getHeight()-1,top+y-16-y0)));int i=y*64+x;rgb[i]=Color.red(p)/255f;rgb[4096+i]=Color.green(p)/255f;rgb[8192+i]=Color.blue(p)/255f;}}finally{tile.recycle();}
+         float[][][] y=model.infer(rgb)[0];int tw=Math.min(32,w-left)*4;
+         for(int row=0;row<th;row++)for(int col=0;col<tw;col++)strip[row*w*4+left*4+col]=Color.rgb(channel(y[0][row+64][col+64]),channel(y[1][row+64][col+64]),channel(y[2][row+64][col+64]));
+        }
+        for(int row=0;row<th;row++)png.row(strip,row*w*4);
+        final int percent=Math.min(99,(top+32)*100/h);a.runOnUiThread(()->{if(progress.isShowing())progress.setProgress(percent);});
+       }
+       png.finish();
+      }
+     }finally{decoder.recycle();}
+    }
+    if(!cancel.get()&&!a.isDestroyed())ok=publish(a,temp,cancel);
+   }catch(Exception|OutOfMemoryError ex){android.util.Log.w("SBRestoration","Disk restoration failed",ex);}
+   finally{if(temp!=null)temp.delete();}
+   final boolean saved=ok;a.runOnUiThread(()->{if(!a.isDestroyed()&&!a.isFinishing()){progress.dismiss();a.toast(saved?"AI kopyası kaydedildi.":cancel.get()?"İşlem iptal edildi.":"AI işlemi başarısız: biçim, boyut veya disk alanını kontrol edin.");}});
+  },"sb-ai-disk").start();
+ }
+ private static boolean publish(MainActivity a,File file,AtomicBoolean cancel){
+  android.content.ContentResolver resolver=a.getContentResolver();Uri target=null;
+  try{
+   android.content.ContentValues values=new android.content.ContentValues();
+   values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,"SB_AI_"+java.util.UUID.randomUUID()+".png");
+   values.put(android.provider.MediaStore.Images.Media.MIME_TYPE,"image/png");values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,"Pictures/SB GALERI");values.put(android.provider.MediaStore.Images.Media.IS_PENDING,1);
+   target=resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);if(target==null)return false;
+   try(InputStream in=new FileInputStream(file);OutputStream out=resolver.openOutputStream(target)){if(out==null)throw new IOException("output");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1){if(cancel.get())throw new IOException("cancelled");out.write(buf,0,n);}}
+   if(cancel.get())throw new IOException("cancelled");values.clear();values.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);if(resolver.update(target,values,null,null)!=1)throw new IOException("publish");return true;
+  }catch(Exception e){if(target!=null)try{resolver.delete(target,null,null);}catch(Exception ignored){}return false;}
+ }
+ private static int channel(float v){if(!Float.isFinite(v))throw new IllegalStateException("invalid output");return Math.round(Math.max(0,Math.min(1,v))*255);}
 }
 """,encoding="utf-8")
