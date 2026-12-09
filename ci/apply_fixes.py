@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 39; versionName '12.4.10'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 40; versionName '12.4.11'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -743,9 +743,9 @@ final class FaceEmbeddingModel implements AutoCloseable {
   if(side<1||side>512||dimensions<1||dimensions>4096)throw new IllegalArgumentException("model dimensions");
   Interpreter candidate=new Interpreter(verifiedModel,new Interpreter.Options().setNumThreads(2));
   try{
-   if(candidate.getInputTensorCount()!=1||candidate.getOutputTensorCount()!=1||
-      !java.util.Arrays.equals(candidate.getInputTensor(0).shape(),new int[]{1,side,side,3})||
-      !java.util.Arrays.equals(candidate.getOutputTensor(0).shape(),new int[]{1,dimensions})||
+   if(candidate.getInputTensorCount()!=2||candidate.getOutputTensorCount()!=1||
+      !java.util.Arrays.equals(candidate.getInputTensor(0).shape(),new int[]{1,3,side,side})||
+      !java.util.Arrays.equals(candidate.getOutputTensor(0).shape(),new int[]{2,dimensions})||
       candidate.getInputTensor(0).dataType()!=org.tensorflow.lite.DataType.FLOAT32||
       candidate.getOutputTensor(0).dataType()!=org.tensorflow.lite.DataType.FLOAT32)throw new IllegalArgumentException("unsupported model contract");
   }catch(RuntimeException e){candidate.close();throw e;}
@@ -753,7 +753,7 @@ final class FaceEmbeddingModel implements AutoCloseable {
  }
  synchronized float[] infer(ByteBuffer preprocessed){
   if(preprocessed.remaining()!=engine.getInputTensor(0).numBytes())throw new IllegalArgumentException("input size");
-  float[][] out=new float[1][dimensions];engine.run(preprocessed,out);
+  float[][] out=new float[2][dimensions];java.util.Map<Integer,Object> outputs=new java.util.HashMap<>();outputs.put(0,out);engine.runForMultipleInputsOutputs(new Object[]{preprocessed.duplicate().order(ByteOrder.nativeOrder()),preprocessed.duplicate().order(ByteOrder.nativeOrder())},outputs);
   double norm=0;for(float v:out[0]){if(!Float.isFinite(v))throw new IllegalStateException("invalid embedding");norm+=(double)v*v;}
   if(norm<=1e-20)throw new IllegalStateException("empty embedding");
   for(int i=0;i<dimensions;i++)out[0][i]/=(float)Math.sqrt(norm);
