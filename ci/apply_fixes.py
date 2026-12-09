@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 21; versionName '12.3.2'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 22; versionName '12.3.3'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -200,7 +200,7 @@ replace(m,old,''' void pickVisible(boolean invert){
   }
   selectionChanged();
  }
- TextView selectionCount,selectionPrimary; boolean selectionTrash;
+ TextView selectionCount,selectionPrimary; boolean selectionTrash; final java.util.HashMap<String,Photo> selectionIndex=new java.util.HashMap<>();
  void selectionChanged(){
   for(int i=0;i<grid.getChildCount();i++){View child=grid.getChildAt(i);if(child instanceof Cell)((Cell)child).updateSelection();}
   updateAction();
@@ -232,7 +232,7 @@ replace(m,old,''' void pickVisible(boolean invert){
  }
  void updateSelectionCount(){
   long bytes=0;int n=0;boolean actionable=false;
-  if(!selected.isEmpty())for(Photo p:shown)if(selected.contains(p.key)){n++;bytes+=p.size;if(selectionTrash||!p.favorite)actionable=true;}
+  if(!selected.isEmpty())for(String key:selected){Photo p=selectionIndex.get(key);if(p!=null){n++;bytes+=p.size;if(selectionTrash||!p.favorite)actionable=true;}}
   selectionCount.setText(getString(R.string.sb_selection_count,n,size(bytes)));selectionPrimary.setEnabled(actionable);selectionPrimary.setAlpha(actionable?1f:.4f);
  }
 ''')
@@ -344,7 +344,7 @@ replace(v,'heading.setText(a.getString(R.string.viewer_heading, index+1, list.si
 replace(m,'selectionMode=true;updateAction();adapter.notifyDataSetChanged();','selectionMode=true;selectionChanged();')
 replace(m,'if(!selected.add(p.key))selected.remove(p.key);adapter.notifyDataSetChanged();updateAction();','if(!selected.add(p.key))selected.remove(p.key);selectionChanged();')
 replace(m,'ArrayList<Photo> selection(){ArrayList<Photo> list=new ArrayList<>();for(Photo p:all)','ArrayList<Photo> selection(){ArrayList<Photo> list=new ArrayList<>();for(Photo p:shown)')
-replace(m,'shown.sort(cmp);adapter.notifyDataSetChanged();','shown.sort(cmp);if(!selected.isEmpty()){HashSet<String> visible=new HashSet<>();for(Photo p:shown)visible.add(p.key);selected.retainAll(visible);}adapter.notifyDataSetChanged();')
+replace(m,'shown.sort(cmp);adapter.notifyDataSetChanged();','shown.sort(cmp);selectionIndex.clear();for(Photo p:shown)selectionIndex.put(p.key,p);if(!selected.isEmpty())selected.retainAll(selectionIndex.keySet());adapter.notifyDataSetChanged();')
 replace(m,'ImageView im;TextView label,sub,mark;Cell(){','ImageView im;TextView label,sub,mark;Photo boundPhoto;Cell(){')
 replace(m,'void bind(Photo p){if(thumbJob','void updateSelection(){Photo p=boundPhoto;if(p==null)return;setBackground(bg(selected.contains(p.key)?SELECT:BG,10));mark.setText(selected.contains(p.key)?"✓":p.favorite?"★":selectionMode?"○":"");mark.setBackground(bg(selected.contains(p.key)||p.favorite?ACC:BG,14));mark.setTextColor(selected.contains(p.key)||p.favorite?ON_ACC:INK);mark.setVisibility(selectionMode||selected.contains(p.key)||p.favorite?View.VISIBLE:View.GONE);label.setText(getString(R.string.gallery_item_label, selected.contains(p.key)?getString(R.string.selected_prefix):"", p.favorite?getString(R.string.favorite_prefix):"", p.name));}void bind(Photo p){boundPhoto=p;if(thumbJob')
 replace(m,'setBackground(bg(selected.contains(p.key)?SELECT:BG,10));String thumbKey','updateSelection();String thumbKey')
