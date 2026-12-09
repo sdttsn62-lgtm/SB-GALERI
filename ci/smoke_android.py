@@ -303,8 +303,16 @@ try:
     launch()
     safe_trash_restore(base,names,expected)
     auto_exif_test(base)
-    if "12.4." in apks[0].name:
+    # Filename is a packaging detail, not the installed application version.
+    installed=shell("dumpsys","package",pkg)
+    version=re.search(r"\bversionName=([0-9]+\.[0-9]+\.[0-9]+)",installed)
+    if not version: raise AssertionError("Cannot establish installed APK version")
+    actual_version=tuple(map(int,version.group(1).split(".")))
+    print("Installed version:",version.group(1),flush=True)
+    if actual_version >= (12,4,0):
         face_detection_test(base)
+    else:
+        raise AssertionError("Face verification requires version 12.4.0 or newer")
     crash=adb("logcat","-d","-b","crash")
     if re.search(r"Process:\s*"+re.escape(pkg)+r"\b",crash):
         raise AssertionError("Application crash found in logcat")
