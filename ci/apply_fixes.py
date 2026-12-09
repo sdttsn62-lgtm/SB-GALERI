@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 20; versionName '12.3.1'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 21; versionName '12.3.2'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -232,7 +232,7 @@ replace(m,old,''' void pickVisible(boolean invert){
  }
  void updateSelectionCount(){
   long bytes=0;int n=0;boolean actionable=false;
-  for(Photo p:shown)if(selected.contains(p.key)){n++;bytes+=p.size;if(selectionTrash||!p.favorite)actionable=true;}
+  if(!selected.isEmpty())for(Photo p:shown)if(selected.contains(p.key)){n++;bytes+=p.size;if(selectionTrash||!p.favorite)actionable=true;}
   selectionCount.setText(getString(R.string.sb_selection_count,n,size(bytes)));selectionPrimary.setEnabled(actionable);selectionPrimary.setAlpha(actionable?1f:.4f);
  }
 ''')
@@ -398,3 +398,5 @@ replace(m,'setTitle("SB Galeri araçları")','setTitle("Ayarlar ve araçlar")')
 replace(m,'title=text("Fotoğraflar",20,INK);title.setTypeface(null,Typeface.BOLD);labels.addView(title);','title=text("Fotoğraflar",17,INK);title.setTypeface(null,Typeface.BOLD);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setAutoSizeTextTypeUniformWithConfiguration(12,17,1,android.util.TypedValue.COMPLEX_UNIT_SP);labels.addView(title);')
 # Keep the archive grid content dominant and avoid truncating long filter titles.
 replace(m,'title.setText(hubOpen?new String[]{"Fotoğraflar","Albümler","Temizlik","Tarih onarımı"}[tab]:filter==0?"Fotoğraflar":FILTERS[filter]);','String screenTitle=hubOpen?new String[]{"Fotoğraflar","Albümler","Temizlik","Tarih"}[tab]:filter==0?"Fotoğraflar":FILTERS[filter];title.setText(screenTitle);title.setContentDescription(screenTitle);')
+
+# 12.3.2: avoid full archive traversal for an empty selection.
