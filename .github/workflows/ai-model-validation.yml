@@ -1,0 +1,50 @@
+name: AI model validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ai-model-validation.yml'
+jobs:
+  mobilefacenet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install tensorflow-cpu==2.20.0
+      - name: Download official pretrained model
+        run: |
+          curl --fail --location --retry 3 --max-time 180 -o model.zip https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/mobile_facenet/releases/v0.68.0/mobile_facenet-tflite-float.zip
+          unzip -l model.zip
+      - name: Execute actual neural network
+        run: |
+          python - <<'PY'
+          import zipfile, hashlib, tensorflow as tf, numpy as np
+          with zipfile.ZipFile('model.zip') as z:
+              files=[i for i in z.infolist() if i.filename.endswith('.tflite')]
+              assert len(files)==1 and files[0].file_size<32*1024*1024
+              data=z.read(files[0])
+          print('SHA256:',hashlib.sha256(data).hexdigest())
+          engine=tf.lite.Interpreter(model_content=data)
+          engine.allocate_tensors()
+          inp=engine.get_input_details()[0]
+          out=engine.get_output_details()[0]
+          print('Input:',inp,'Output:',out)
+          assert np.prod(inp['shape'])==112*112*3
+          assert np.prod(out['shape'])==128
+          assert inp['dtype']==np.float32
+          results=[]
+          for seed in (1,2):
+              x=np.random.default_rng(seed).random(inp['shape']).astype(np.float32)
+              engine.set_tensor(inp['index'],x)
+              engine.invoke()
+              y=engine.get_tensor(out['index'])
+              assert np.isfinite(y).all() and np.linalg.norm(y)>0
+              results.append(y)
+          assert not np.allclose(*results)
+          open('mobilefacenet.tflite','wb').write(data)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-mobilefacenet
+          path: mobilefacenet.tflite
