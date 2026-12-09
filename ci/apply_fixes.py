@@ -1225,3 +1225,15 @@ pattern=r"(super\.onCreate\([^;]*\);)"
 activity,n=re.subn(pattern,r"\1 if(android.os.Build.VERSION.SDK_INT>=35){getWindow().getDecorView().post(()->{android.view.View content=findViewById(android.R.id.content);if(content!=null){content.setOnApplyWindowInsetsListener((view,insets)->{android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});content.requestApplyInsets();}});}",activity,count=1)
 assert n==1,"activity creation hook"
 m.write_text(activity,encoding="utf-8")
+
+# Verify the actual content inset contract on Android 16 after launch.
+p=testdir/"GalleryLaunchTest.java"
+replace(p,"assertTrue(activity.getWindow().getDecorView().getWidth()>0);","""assertTrue(activity.getWindow().getDecorView().getWidth()>0);
+    if(android.os.Build.VERSION.SDK_INT>=36 && activity.getApplicationInfo().targetSdkVersion>=36){
+     android.view.View content=activity.findViewById(android.R.id.content);
+     android.view.WindowInsets insets=content.getRootWindowInsets();
+     assertNotNull(insets);
+     android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+     assertTrue(content.getPaddingTop()>=bars.top);
+     assertTrue(content.getPaddingBottom()>=bars.bottom);
+    }""")
