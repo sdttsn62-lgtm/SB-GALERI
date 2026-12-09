@@ -23,6 +23,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Install pinned image build dependency
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sb-build-venv"
+          "$RUNNER_TEMP/sb-build-venv/bin/python" -m pip install Pillow==11.3.0
+          echo "$RUNNER_TEMP/sb-build-venv/bin" >> "$GITHUB_PATH"
       - name: Extract source package
         run: |
           set -euo pipefail
@@ -138,6 +143,16 @@ jobs:
           target: google_apis
           disable-animations: true
           script: cd project && gradle --no-daemon --stacktrace connectedDebugAndroidTest && adb logcat -d -s SBPerformance:I
+      - name: Android 16 runtime compatibility
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SB_SIGNING_PASSWORD: ${{ secrets.SB_SIGNING_PASSWORD }}
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: cd project && gradle --no-daemon --stacktrace connectedDebugAndroidTest
       - name: Lint
         working-directory: project
         id: lint
