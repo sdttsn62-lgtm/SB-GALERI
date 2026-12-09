@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 41; versionName '12.4.12'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 42; versionName '12.4.13'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -827,10 +827,27 @@ final class RestorationPreview {
     progress.dismiss();
     if(preview==null){a.toast("AI önizleme oluşturulamadı.");return;}
     ImageView view=new ImageView(a);view.setImageBitmap(preview);view.setAdjustViewBounds(true);view.setContentDescription("AI çözünürlük artırma önizlemesi");
-    AlertDialog d=new AlertDialog.Builder(a).setTitle("AI önizleme (64 → 256 px)").setView(view).setPositiveButton("Kapat",null).create();
+    AlertDialog d=new AlertDialog.Builder(a).setTitle("AI önizleme (64 → 256 px)").setView(view).setPositiveButton("Kapat",null).setNeutralButton("Kopyayı kaydet",null).create();
     d.setOnDismissListener(x->{view.setImageDrawable(null);preview.recycle();});d.show();
+    d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(b->{b.setEnabled(false);Bitmap copy=preview.copy(Bitmap.Config.ARGB_8888,false);new Thread(()->{boolean ok=save(a,copy);copy.recycle();a.runOnUiThread(()->{if(!a.isDestroyed()){a.toast(ok?"AI önizleme kopyası kaydedildi.":"Kaydedilemedi.");if(d.isShowing())b.setEnabled(true);}});},"sb-ai-save").start();});
    });
   },"sb-restoration-preview").start();
+ }
+ private static boolean save(MainActivity a,Bitmap bitmap){
+  android.content.ContentResolver resolver=a.getContentResolver();Uri target=null;
+  try{
+   android.content.ContentValues values=new android.content.ContentValues();
+   values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,"SB_AI_"+java.util.UUID.randomUUID()+".png");
+   values.put(android.provider.MediaStore.Images.Media.MIME_TYPE,"image/png");
+   values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,"Pictures/SB GALERI");
+   values.put(android.provider.MediaStore.Images.Media.IS_PENDING,1);
+   target=resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+   if(target==null)return false;
+   try(OutputStream out=resolver.openOutputStream(target)){if(out==null||!bitmap.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("write failed");}
+   values.clear();values.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);
+   if(resolver.update(target,values,null,null)!=1)throw new IOException("publish failed");
+   return true;
+  }catch(Exception e){if(target!=null)try{resolver.delete(target,null,null);}catch(Exception ignored){}return false;}
  }
  private static int channel(float v){if(!Float.isFinite(v))throw new IllegalStateException("invalid model output");return Math.round(Math.max(0,Math.min(1,v))*255);}
 }
