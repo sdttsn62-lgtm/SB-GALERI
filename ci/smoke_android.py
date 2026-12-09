@@ -210,6 +210,36 @@ def auto_exif_test(base):
     verify_originals(base,["SBEXIF_20241020.jpg"],match.group(1))
     snapshot("automatic-exif")
     print("PASS: automatic EXIF indexing on new archive entry, 2012 original date over 2024 filename, original bytes preserved",flush=True)
+def face_detection_test(base):
+    result=adb("shell","am","instrument","-w","-r","-e","mode","face","com.sbgaleri.fixture/.SeedMedia",timeout=120)
+    print(result,flush=True)
+    match=re.search(r"fixture_sha256=([0-9a-f]{64})",result)
+    assert match and "INSTRUMENTATION_CODE: -1" in result,"Face fixture publication failed"
+    shell("am","force-stop",pkg)
+    launch()
+    nav("Fotoğraflar","Fotoğraf: 4")
+    shell("svc","wifi","disable")
+    shell("svc","data","disable")
+    try:
+        nav("Temizlik","Temizlik merkezi")
+        for attempt in range(10):
+            matches=[n for n in ui().iter("node") if n.get("package")==pkg and n.get("text")=="Yüz algılama"]
+            if matches:
+                tap_node(matches[0]);break
+            w,h=map(int,re.findall(r"(\d+)x(\d+)",shell("wm","size"))[-1])
+            shell("input","swipe",str(w//2),str(int(h*.78)),str(w//2),str(int(h*.30)),"450")
+        else: raise AssertionError("Face scan entry missing")
+        click("TARA")
+        find("1 fotoğrafta yüz bulundu. 0 hata.",180)
+        find("SBFACE_NASA.png")
+        snapshot("offline-face-detection")
+        click("KAPAT")
+        verify_originals(base,["SBFACE_NASA.png"],match.group(1))
+        print("PASS: bundled face detector offline; one real face image and three negative controls; original preserved",flush=True)
+    finally:
+        shell("svc","wifi","enable")
+        shell("svc","data","enable")
+
 def fixture():
     print(adb("install","fixture.apk",timeout=180),flush=True)
     result=adb("shell","am","instrument","-w","-r","com.sbgaleri.fixture/.SeedMedia",timeout=120)
@@ -273,6 +303,8 @@ try:
     launch()
     safe_trash_restore(base,names,expected)
     auto_exif_test(base)
+    if "12.4." in apks[0].name:
+        face_detection_test(base)
     crash=adb("logcat","-d","-b","crash")
     if re.search(r"Process:\s*"+re.escape(pkg)+r"\b",crash):
         raise AssertionError("Application crash found in logcat")

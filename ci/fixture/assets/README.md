@@ -1,0 +1,1 @@
+NASA public-domain astronaut photograph, distributed by scikit-image v0.24.0: https://github.com/scikit-image/scikit-image/blob/v0.24.0/skimage/data/astronaut.png . Used only as a non-user test fixture. Git blob 834cda0012478c5edc8d43bade96d315dedeaab4.
