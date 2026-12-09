@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 27; versionName '12.3.8'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 28; versionName '12.3.9'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -426,4 +426,49 @@ selection_old=selection_source[selection_start:selection_end+1]
 # Only replace the known simple collection method; fail closed if its behavior changes.
 import re
 assert re.fullmatch(r'ArrayList<Photo> selection\(\)\s*\{\s*ArrayList<Photo> list=new ArrayList<>\(\);\s*for\(Photo p:shown\)\s*if\(selected.contains\(p.key\)\)\s*list.add\(p\);\s*return list;\s*\}',selection_old), selection_old
-replace(m,selection_old,"ArrayList<Photo> selection(){ArrayList<Photo> list=new ArrayList<>();for(String key:selected){Photo p=selectionIndex.get(key);if(p!=null)list.add(p);}list.sort((a,b)->Integer.compare(selectionPosition.get(a.key),selectionPosition.get(b.key)));return list;}")
+replace(m,selection_old,"ArrayList<Photo> selection(){return OrderedSelection.collect(shown,selected,selectionIndex,selectionPosition,p->p.key); }")
+
+# Adaptive selection: sparse queries use the index; dense queries preserve order in one pass.
+(src/"OrderedSelection.java").write_text("""package com.mihenk.galeri;
+import java.util.*;
+import java.util.function.Function;
+final class OrderedSelection {
+ static <T> ArrayList<T> collect(List<T> visible, Set<String> selected, Map<String,T> index, Map<String,Integer> positions, Function<T,String> key) {
+  ArrayList<T> result=new ArrayList<>();
+  if(selected.isEmpty())return result;
+  if(selected.size()>visible.size()/8){
+   for(T item:visible)if(selected.contains(key.apply(item)))result.add(item);
+  }else{
+   for(String id:selected){T item=index.get(id);if(item!=null)result.add(item);}
+   result.sort(Comparator.comparingInt(item->positions.get(key.apply(item))));
+  }
+  return result;
+ }
+}
+""",encoding="utf-8")
+# Run a host-JVM regression on the actual production helper, not a mock implementation.
+(root/"tests/OrderedSelectionTest.java").write_text("""package com.mihenk.galeri;
+import java.util.*;
+public class OrderedSelectionTest {
+ public static void main(String[] args){
+  ArrayList<String> visible=new ArrayList<>();
+  HashMap<String,String> index=new HashMap<>();
+  HashMap<String,Integer> positions=new HashMap<>();
+  for(int i=0;i<100000;i++){String id="photo-"+i;visible.add(id);index.put(id,id);positions.put(id,i);}
+  for(int count:new int[]{0,3,10000,12500,12501,100000}){
+   Set<String> selected=new HashSet<>();
+   for(int i=0;i<count;i++)selected.add(visible.get(99999-i));
+   selected.add("missing");
+   ArrayList<String> expected=new ArrayList<>();
+   for(String id:visible)if(selected.contains(id))expected.add(id);
+   ArrayList<String> actual=OrderedSelection.collect(visible,selected,index,positions,id->id);
+   if(!actual.equals(expected))throw new AssertionError("selection mismatch "+count);
+   System.out.println("PASS ordered selection: archive=100000 selected="+count);
+  }
+  if(!OrderedSelection.collect(visible,Collections.emptySet(),index,positions,id->id).isEmpty())throw new AssertionError("empty selection");
+ }
+}
+""",encoding="utf-8")
+run_script=root/"tests/run.sh"
+with run_script.open("a",encoding="utf-8") as f:
+    f.write('\n( set -e; tmp=$(mktemp -d); trap \'rm -rf "$tmp"\' EXIT; javac -d "$tmp" app/src/main/java/com/mihenk/galeri/OrderedSelection.java tests/OrderedSelectionTest.java; java -cp "$tmp" com.mihenk.galeri.OrderedSelectionTest )\n')
