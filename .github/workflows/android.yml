@@ -16,6 +16,7 @@ on:
       - 'ci/apply_fixes.py'
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -37,6 +38,23 @@ jobs:
           fi
           test -f project/app/build.gradle
           python3 ci/apply_fixes.py project
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-mobilefacenet
+          run-id: 48309022686
+          github-token: ${{ github.token }}
+          path: project/app/src/main/assets/models
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-restoration-onnx
+          run-id: 48308934334
+          github-token: ${{ github.token }}
+          path: project/app/src/main/assets/models
+      - name: Verify model assets
+        run: |
+          test -s project/app/src/main/assets/models/mobilefacenet.tflite
+          test -s project/app/src/main/assets/models/realesr-general-x4v3.onnx
+          sha256sum project/app/src/main/assets/models/*
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -114,16 +132,17 @@ jobs:
           set -euo pipefail
           mkdir -p release-output
           printf '%s\n' "$SB_SIGNING_MODE" > release-output/signing-mode.txt
-          cp project/app/build/outputs/apk/debug/app-debug.apk release-output/SB-GALERI-12.3.1.apk
+          cp project/app/build/outputs/apk/debug/app-debug.apk release-output/SB-GALERI-12.4.11.apk
+          unzip -t release-output/SB-GALERI-12.4.11.apk assets/models/mobilefacenet.tflite assets/models/realesr-general-x4v3.onnx
           tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/apksigner" verify --verbose --print-certs release-output/SB-GALERI-12.3.1.apk | tee release-output/certificate.txt
-          "$tools/aapt" dump permissions release-output/SB-GALERI-12.3.1.apk | tee release-output/permissions.txt
+          "$tools/apksigner" verify --verbose --print-certs release-output/SB-GALERI-12.4.11.apk | tee release-output/certificate.txt
+          "$tools/aapt" dump permissions release-output/SB-GALERI-12.4.11.apk | tee release-output/permissions.txt
           if grep -Fq 'android.permission.INTERNET' release-output/permissions.txt; then
             echo '::error::Unexpected INTERNET permission'
             exit 1
           fi
-          "$tools/aapt" dump badging release-output/SB-GALERI-12.3.1.apk > release-output/app-info.txt
-          (cd release-output && sha256sum SB-GALERI-12.3.1.apk > SHA256.txt)
+          "$tools/aapt" dump badging release-output/SB-GALERI-12.4.11.apk > release-output/app-info.txt
+          (cd release-output && sha256sum SB-GALERI-12.4.11.apk > SHA256.txt)
           echo '${{ steps.lint.outcome }}' > release-output/lint-status.txt
       - uses: actions/upload-artifact@v4
         with:
