@@ -38,8 +38,8 @@ for p in src.glob("*.java"):
     s=p.read_text(encoding="utf-8")
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
-replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 28; versionName '12.3.9'")
+replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 29; versionName '12.4.0'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -472,3 +472,74 @@ public class OrderedSelectionTest {
 run_script=root/"tests/run.sh"
 with run_script.open("a",encoding="utf-8") as f:
     f.write('\n( set -e; tmp=$(mktemp -d); trap \'rm -rf "$tmp"\' EXIT; javac -d "$tmp" app/src/main/java/com/mihenk/galeri/OrderedSelection.java tests/OrderedSelectionTest.java; java -cp "$tmp" com.mihenk.galeri.OrderedSelectionTest )\n')
+
+# Bundled on-device face detection. No identity matching, cloud calls, or media writes.
+replace(m,'tile("Videolar","WhatsApp, büyük videolar ve benzerlik","",extra::videos);','tile("Videolar","WhatsApp, büyük videolar ve benzerlik","",extra::videos);tile("Yüz algılama","Cihaz içi model","",this::faceDetectionMenu);')
+replace(m," void startScan(boolean visual){",''' void faceDetectionMenu(){
+  if(busy||!hasPermission())return;
+  new AlertDialog.Builder(this).setTitle("Yüz algılama")
+   .setMessage("Fotoğraflar cihazda incelenir. Yüz bulunan fotoğraflar listelenir; kimlik veya kişi eşleştirmesi yapılmaz. Dosyalar değiştirilmez.")
+   .setNegativeButton("Vazgeç",null).setPositiveButton("Tara",(d,n)->{
+    if(busy||!hasPermission())return;
+    ArrayList<Photo> work=new ArrayList<>();
+    for(Photo p:all)if(!p.trashed)work.add(p);
+    FaceScan.show(this,work);
+   }).show();
+ }
+ void startScan(boolean visual){''')
+(src/"FaceScan.java").write_text("""package com.mihenk.galeri;
+import android.app.AlertDialog;
+import android.graphics.Bitmap;
+import android.util.Size;
+import android.widget.TextView;
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.face.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+final class FaceScan {
+ static void show(MainActivity a,List<MainActivity.Photo> photos){
+  AtomicBoolean cancelled=new AtomicBoolean();
+  TextView progress=new TextView(a);
+  progress.setPadding(a.dp(24),a.dp(20),a.dp(24),a.dp(20));
+  progress.setText("Yüzler inceleniyor…");
+  AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Yüz algılama").setView(progress)
+   .setNegativeButton("İptal",(d,n)->cancelled.set(true)).create();
+  dialog.setOnCancelListener(d->cancelled.set(true));
+  dialog.show();
+  new Thread(()->{
+   ArrayList<MainActivity.Photo> hits=new ArrayList<>();
+   int errors=0,done=0;
+   FaceDetector detector=null;
+   try{
+    detector=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).build());
+    for(MainActivity.Photo p:photos){
+     if(cancelled.get()||a.isDestroyed()||a.isFinishing()||!a.hasPermission())break;
+     Bitmap b=null;
+     try{
+      b=a.getContentResolver().loadThumbnail(p.uri,new Size(1024,1024),null);
+      if(!Tasks.await(detector.process(InputImage.fromBitmap(b,0)),30,TimeUnit.SECONDS).isEmpty())hits.add(p);
+     }catch(Exception ex){errors++;}
+     finally{if(b!=null)b.recycle();}
+     final int scanned=++done;
+     if(scanned%8==0||scanned==photos.size())a.runOnUiThread(()->{if(dialog.isShowing())progress.setText(scanned+" / "+photos.size());});
+    }
+   }catch(Exception ex){errors++;}
+   finally{if(detector!=null)detector.close();}
+   final int failures=errors,processed=done;
+   a.runOnUiThread(()->{
+    if(a.isDestroyed()||a.isFinishing())return;
+    dialog.dismiss();
+    if(cancelled.get()||!a.hasPermission()||processed!=photos.size())return;
+    String summary=hits.size()+" fotoğrafta yüz bulundu. "+failures+" hata.";
+    if(hits.isEmpty()){new AlertDialog.Builder(a).setTitle("Yüz algılama").setMessage(summary).setPositiveButton("Kapat",null).show();return;}
+    String[] names=new String[hits.size()];
+    for(int i=0;i<hits.size();i++)names[i]=hits.get(i).name;
+    new AlertDialog.Builder(a).setTitle(summary).setItems(names,(d,n)->{if(a.hasPermission())a.detail(hits.get(n));}).setNegativeButton("Kapat",null).show();
+   });
+  },"sb-face-scan").start();
+ }
+}
+""",encoding="utf-8")
