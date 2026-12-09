@@ -1237,3 +1237,18 @@ replace(p,"assertTrue(activity.getWindow().getDecorView().getWidth()>0);","""ass
      assertTrue(content.getPaddingTop()>=bars.top);
      assertTrue(content.getPaddingBottom()>=bars.bottom);
     }""")
+
+# Batch cache pruning: bound overshoot to 255 entries per open cache instance.
+p=src/"LabelIndex.java"
+replace(p," LabelIndex(Context c)"," private int writes;\n LabelIndex(Context c)")
+replace(p,'   db.execSQL("DELETE FROM labels WHERE rowid IN (SELECT rowid FROM labels ORDER BY rowid DESC LIMIT -1 OFFSET 100000)");','   if((writes++ & 255)==0)db.execSQL("DELETE FROM labels WHERE rowid IN (SELECT rowid FROM labels ORDER BY rowid DESC LIMIT -1 OFFSET 100000)");')
+# Validate model response to distinct image inputs, not just repeatability.
+p=testdir/"AiRuntimeTest.java"
+replace(p," @Test public void testRestorationRepeatedInference()", """ @Test public void testRestorationRespondsToInput()throws Exception{
+  try(RestorationModel model=new RestorationModel(asset("realesr-general-x4v3.onnx"))){
+   float[] rgb=new float[12288];float[][][][] dark=model.infer(rgb);
+   java.util.Arrays.fill(rgb,1f);float[][][][] bright=model.infer(rgb);
+   assertTrue(bright[0][0][128][128]-dark[0][0][128][128]>.25f);
+  }
+ }
+ @Test public void testRestorationRepeatedInference()""")
