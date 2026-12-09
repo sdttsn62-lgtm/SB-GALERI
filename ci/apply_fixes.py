@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 36; versionName '12.4.7'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 37; versionName '12.4.8'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -529,20 +529,28 @@ final class FaceScan {
    int errors=0,done=0;
    FaceDetector detector=null;
    com.google.mlkit.vision.label.ImageLabeler labeler=null;
+   LabelIndex index=null;
    try{
+    if(term!=null)index=new LabelIndex(a);
     if(term!=null)labeler=com.google.mlkit.vision.label.ImageLabeling.getClient(new com.google.mlkit.vision.label.defaults.ImageLabelerOptions.Builder().setConfidenceThreshold(.75f).build());
     else detector=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).build());
     for(MainActivity.Photo p:photos){
      if(cancelled.get()||a.isDestroyed()||a.isFinishing()||!a.hasPermission())break;
      Bitmap b=null;
      try{
+      if(index!=null){
+       String[] cached=index.get(p.uri.toString(),p.size,p.filedate);
+       if(cached!=null){for(String label:cached)if(LabelTerms.matches(term,label)){hits.add(p);break;}final int scanned=++done;if(scanned%8==0||scanned==photos.size())a.runOnUiThread(()->{if(dialog.isShowing())progress.setText(scanned+" / "+photos.size());});continue;}
+      }
       b=a.getContentResolver().loadThumbnail(p.uri,new Size(1024,1024),signal);
       if(cancelled.get())break;
       final Bitmap input=b;
       if(term!=null){
        com.google.android.gms.tasks.Task<List<com.google.mlkit.vision.label.ImageLabel>> labels=labeler.process(InputImage.fromBitmap(input,0));
        labels.addOnCompleteListener(Runnable::run,t->input.recycle());b=null;
-       for(com.google.mlkit.vision.label.ImageLabel label:Tasks.await(labels,30,TimeUnit.SECONDS))if(!cancelled.get()&&LabelTerms.matches(term,label.getText())){hits.add(p);break;}
+       ArrayList<String> detected=new ArrayList<>();
+       for(com.google.mlkit.vision.label.ImageLabel label:Tasks.await(labels,30,TimeUnit.SECONDS))detected.add(label.getText());
+       if(!cancelled.get()){index.put(p.uri.toString(),p.size,p.filedate,detected);for(String label:detected)if(LabelTerms.matches(term,label)){hits.add(p);break;}}
       }else{
       com.google.android.gms.tasks.Task<List<Face>> task=detector.process(InputImage.fromBitmap(input,0));
       task.addOnCompleteListener(Runnable::run,t->input.recycle());
@@ -557,7 +565,7 @@ final class FaceScan {
      if(scanned%8==0||scanned==photos.size())a.runOnUiThread(()->{if(dialog.isShowing())progress.setText(scanned+" / "+photos.size());});
     }
    }catch(Exception ex){errors++;}
-   finally{if(detector!=null)detector.close();if(labeler!=null)labeler.close();}
+   finally{if(detector!=null)detector.close();if(labeler!=null)labeler.close();if(index!=null)index.close();}
    final int failures=errors,processed=done;
    a.runOnUiThread(()->{
     if(a.isDestroyed()||a.isFinishing())return;
@@ -694,3 +702,32 @@ public class LabelTermsTest {
 """,encoding="utf-8")
 with (root/"tests/run.sh").open("a",encoding="utf-8") as f:
     f.write('\n( set -e; tmp=$(mktemp -d); trap \'rm -rf "$tmp"\' EXIT; javac -d "$tmp" app/src/main/java/com/mihenk/galeri/LabelTerms.java tests/LabelTermsTest.java; java -cp "$tmp" com.mihenk.galeri.LabelTermsTest )\n')
+
+# Private, bounded, versioned label cache. No image bytes are stored.
+(src/"LabelIndex.java").write_text("""package com.mihenk.galeri;
+import android.content.*;
+import android.database.Cursor;
+import android.database.sqlite.*;
+import org.json.JSONArray;
+import java.util.*;
+final class LabelIndex extends SQLiteOpenHelper {
+ LabelIndex(Context c){super(c.getApplicationContext(),"ai_labels_v1.db",null,1);}
+ public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE labels(uri TEXT PRIMARY KEY, bytes INTEGER, modified INTEGER, tags TEXT NOT NULL)");}
+ public void onUpgrade(SQLiteDatabase db,int old,int next){db.execSQL("DROP TABLE IF EXISTS labels");onCreate(db);}
+ String[] get(String uri,long bytes,long modified){
+  if(modified<=0)return null;
+  try(Cursor c=getReadableDatabase().query("labels",new String[]{"tags"},"uri=? AND bytes=? AND modified=?",new String[]{uri,Long.toString(bytes),Long.toString(modified)},null,null,null)){
+   if(!c.moveToFirst())return null;
+   JSONArray a=new JSONArray(c.getString(0));String[] out=new String[a.length()];for(int i=0;i<out.length;i++)out[i]=a.getString(i);return out;
+  }catch(Exception e){return null;}
+ }
+ void put(String uri,long bytes,long modified,List<String> tags){
+  if(modified<=0)return;
+  try{
+   SQLiteDatabase db=getWritableDatabase();ContentValues v=new ContentValues();v.put("uri",uri);v.put("bytes",bytes);v.put("modified",modified);v.put("tags",new JSONArray(tags).toString());
+   db.insertWithOnConflict("labels",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+   db.execSQL("DELETE FROM labels WHERE rowid IN (SELECT rowid FROM labels ORDER BY rowid DESC LIMIT -1 OFFSET 100000)");
+  }catch(Exception e){android.util.Log.w("SBLabelIndex","Cache write unavailable");}
+ }
+}
+""",encoding="utf-8")
