@@ -801,12 +801,14 @@ final class FaceEmbeddingModel implements AutoCloseable {
       !java.util.Arrays.equals(candidate.getInputTensor(0).shape(),new int[]{1,3,side,side})||
       !java.util.Arrays.equals(candidate.getOutputTensor(0).shape(),new int[]{2,dimensions})||
       candidate.getInputTensor(0).dataType()!=org.tensorflow.lite.DataType.FLOAT32||
+      !java.util.Arrays.equals(candidate.getInputTensor(1).shape(),new int[]{1,3,side,side})||
+      candidate.getInputTensor(1).dataType()!=org.tensorflow.lite.DataType.FLOAT32||
       candidate.getOutputTensor(0).dataType()!=org.tensorflow.lite.DataType.FLOAT32)throw new IllegalArgumentException("unsupported model contract");
   }catch(RuntimeException e){candidate.close();throw e;}
   engine=candidate;this.dimensions=dimensions;
  }
  synchronized float[] infer(ByteBuffer preprocessed){
-  if(preprocessed.remaining()!=engine.getInputTensor(0).numBytes())throw new IllegalArgumentException("input size");
+  if(preprocessed.remaining()!=engine.getInputTensor(0).numBytes()||preprocessed.remaining()!=engine.getInputTensor(1).numBytes())throw new IllegalArgumentException("input size");
   float[][] out=new float[2][dimensions];java.util.Map<Integer,Object> outputs=new java.util.HashMap<>();outputs.put(0,out);engine.runForMultipleInputsOutputs(new Object[]{preprocessed.duplicate().order(ByteOrder.nativeOrder()),preprocessed.duplicate().order(ByteOrder.nativeOrder())},outputs);
   double norm=0;for(float v:out[0]){if(!Float.isFinite(v))throw new IllegalStateException("invalid embedding");norm+=(double)v*v;}
   if(norm<=1e-20)throw new IllegalStateException("empty embedding");
