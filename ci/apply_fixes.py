@@ -1256,9 +1256,35 @@ replace(p," @Test public void testRestorationRepeatedInference()", """ @Test pub
 # UI redesign source inspection and first native palette (Obsidian dark).
 replace(src/"Palette.java","0xff0f1115,0xff171a20,0xfff3f4f6,0xffa7afbc,0xffc6a669,0xffffb4a9,0xff17130b,0xff30343b,0xff4a3d27","0xff000000,0xff131315,0xfff2f2f0,0xff85858a,0xffc9ced6,0xffd6534b,0xff000000,0xff242427,0xff36383d")
 replace(m,"Gece · şampanya","Obsidian · koyu")
-print("SB_THEME_SOURCE_BEGIN")
-print((src/"Palette.java").read_text())
-for line in m.read_text().splitlines():
-    if any(key in line for key in ("themeId","Palette.","themes.","String[] names=")):
-        print(line)
-print("SB_THEME_SOURCE_END")
+
+# Preserve existing theme IDs; add six premium variants alongside legacy themes.
+p=src/"Palette.java"
+replace(p," static Palette of(int n){switch(n){", """ static boolean light(int n){return n==2||n==3||n>=6&&n<=8;}
+ static Palette of(int n){switch(n){
+ case 4:return new Palette(0xff1a1713,0xff26221c,0xfff3ede0,0xffa99f8d,0xffc9a877,0xffffb4a9,0xff1a1713,0xff332e26,0xff493e2e);
+ case 5:return new Palette(0xff0f1114,0xff1b1e23,0xffe6e9ed,0xff8b929c,0xffa0b6ce,0xffffb4a9,0xff0f1114,0xff262a31,0xff344354);
+ case 6:return new Palette(0xfff5f5f6,0xffe8e8ea,0xff0b0b0c,0xff626267,0xff3a4150,0xffa52c25,0xffffffff,0xffdadadd,0xffd2d5db);
+ case 7:return new Palette(0xfffaf7f0,0xffefe9dc,0xff2a2722,0xff6e6658,0xff795d3b,0xffa52c25,0xffffffff,0xffe4ddcd,0xffe5d6bd);
+ case 8:return new Palette(0xffe9ecef,0xffdadee3,0xff14171b,0xff515a65,0xff40566e,0xffa52c25,0xffffffff,0xffcdd2d8,0xffc5d0dc);""")
+replace(m,'Math.min(3,prefs.getInt("theme",0))','Math.min(8,prefs.getInt("theme",0))')
+replace(m,'themeId==2?R.style.AppThemeLight:themeId==3?R.style.AppThemeWarm:themeId==1?R.style.AppThemeForest:R.style.AppTheme','themeId==3?R.style.AppThemeWarm:Palette.light(themeId)?R.style.AppThemeLight:themeId==1?R.style.AppThemeForest:R.style.AppTheme')
+for path in (m,v):
+    t=path.read_text().replace("a.themeId>=2","Palette.light(a.themeId)").replace("themeId>=2","Palette.light(themeId)")
+    path.write_text(t)
+replace(m,'"Kum · sıcak bej ve bakır"};','"Kum · sıcak bej ve bakır","Ivory · koyu","Titanium · koyu","Obsidian · açık","Ivory · açık","Titanium · açık"};')
+replace(m,'item.setBackground(bg(tab==i?SELECT:BG,16))','item.setBackground(bg(tab==i?SELECT:BG,themeId==4||themeId==7?8:themeId==5||themeId==8?3:24))')
+replace(root/"app/build.gradle","versionCode 57; versionName '12.4.28'","versionCode 58; versionName '12.5.0'")
+(testdir/"PremiumThemeTest.java").write_text("""package com.mihenk.galeri;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class PremiumThemeTest {
+ @Test public void allThemesHaveReadableText(){
+  for(int n=0;n<9;n++){
+   Palette p=Palette.of(n);
+   assertTrue("ink "+n,Palette.contrast(p.ink,p.bg)>=4.5);
+   assertTrue("accent "+n,Palette.contrast(p.accent,p.onAccent)>=4.5);
+   assertEquals(n==2||n==3||n>=6,Palette.light(n));
+  }
+ }
+}
+""")
