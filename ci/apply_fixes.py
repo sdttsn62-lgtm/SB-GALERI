@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 25; versionName '12.3.6'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 26; versionName '12.3.7'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -195,7 +195,7 @@ old=start[a:b]
 replace(m,old,''' void pickVisible(boolean invert){
   if(busy)return;selectionMode=true;
   for(Photo p:shown){
-   if(p.favorite&&!p.trashed)continue;
+   if(p.favorite&&!p.trashed){selected.remove(p.key);continue;}
    if(invert&&selected.contains(p.key))selected.remove(p.key);else selected.add(p.key);
   }
   selectionChanged();
@@ -232,7 +232,7 @@ replace(m,old,''' void pickVisible(boolean invert){
  }
  void updateSelectionCount(){
   long bytes=0;int n=0;boolean actionable=false;
-  if(!selected.isEmpty())for(String key:selected){Photo p=selectionIndex.get(key);if(p!=null){n++;bytes+=p.size;if(selectionTrash||!p.favorite)actionable=true;}}
+  if(!selected.isEmpty())for(String key:selected){Photo p=selectionIndex.get(key);if(p!=null){n++;bytes+=p.size;if(selectionTrash?p.trashed:!p.trashed&&!p.favorite)actionable=true;}}
   selectionCount.setText(getString(R.string.sb_selection_count,n,size(bytes)));selectionPrimary.setEnabled(actionable);selectionPrimary.setAlpha(actionable?1f:.4f);
  }
 ''')
