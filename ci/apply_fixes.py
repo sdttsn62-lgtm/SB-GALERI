@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.4.2'\n implementation 'androidx.appcompat:appcompat:1.8.0'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 56; versionName '12.4.27'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 57; versionName '12.4.28'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -1212,3 +1212,16 @@ public class GalleryLaunchTest {
  }
 }
 """,encoding="utf-8")
+
+# Target API 36 and protect activity content from enforced edge-to-edge.
+gradle_text=gradle_path.read_text(encoding="utf-8")
+gradle_text,n=re.subn(r"\bcompileSdk(?:Version)?\s+\d+","compileSdk 36",gradle_text)
+assert n==1
+gradle_text=gradle_text.replace("targetSdk 35","targetSdk 36")
+gradle_path.write_text(gradle_text,encoding="utf-8")
+activity=m.read_text(encoding="utf-8")
+# Install on the stable android content container after Activity creation.
+pattern=r"(super\.onCreate\([^;]*\);)"
+activity,n=re.subn(pattern,r"\1 if(android.os.Build.VERSION.SDK_INT>=35){getWindow().getDecorView().post(()->{android.view.View content=findViewById(android.R.id.content);if(content!=null){content.setOnApplyWindowInsetsListener((view,insets)->{android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});content.requestApplyInsets();}});}",activity,count=1)
+assert n==1,"activity creation hook"
+m.write_text(activity,encoding="utf-8")
