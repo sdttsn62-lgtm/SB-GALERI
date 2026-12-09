@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 31; versionName '12.4.2'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 32; versionName '12.4.3'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -490,6 +490,7 @@ replace(m," void startScan(boolean visual){",''' void faceDetectionMenu(){
 (src/"FaceScan.java").write_text("""package com.mihenk.galeri;
 import android.app.AlertDialog;
 import android.graphics.Bitmap;
+import android.os.CancellationSignal;
 import android.util.Size;
 import android.widget.TextView;
 import com.google.android.gms.tasks.Tasks;
@@ -502,12 +503,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class FaceScan {
  static void show(MainActivity a,List<MainActivity.Photo> photos){
   AtomicBoolean cancelled=new AtomicBoolean();
+  CancellationSignal signal=new CancellationSignal();
+  Runnable cancel=()->{cancelled.set(true);signal.cancel();};
   TextView progress=new TextView(a);
   progress.setPadding(a.dp(24),a.dp(20),a.dp(24),a.dp(20));
   progress.setText("Yüzler inceleniyor…");
   AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Yüz algılama").setView(progress)
-   .setNegativeButton("İptal",(d,n)->cancelled.set(true)).create();
-  dialog.setOnCancelListener(d->cancelled.set(true));
+   .setNegativeButton("İptal",(d,n)->cancel.run()).create();
+  dialog.setOnCancelListener(d->cancel.run());
   dialog.show();
   new Thread(()->{
    ArrayList<MainActivity.Photo> hits=new ArrayList<>();
@@ -519,9 +522,15 @@ final class FaceScan {
      if(cancelled.get()||a.isDestroyed()||a.isFinishing()||!a.hasPermission())break;
      Bitmap b=null;
      try{
-      b=a.getContentResolver().loadThumbnail(p.uri,new Size(1024,1024),null);
-      if(!Tasks.await(detector.process(InputImage.fromBitmap(b,0)),30,TimeUnit.SECONDS).isEmpty())hits.add(p);
-     }catch(Exception ex){errors++;}
+      b=a.getContentResolver().loadThumbnail(p.uri,new Size(1024,1024),signal);
+      if(cancelled.get())break;
+      final Bitmap input=b;
+      com.google.android.gms.tasks.Task<List<Face>> task=detector.process(InputImage.fromBitmap(input,0));
+      task.addOnCompleteListener(Runnable::run,t->input.recycle());
+      b=null; // The asynchronous detector owns the bitmap until completion.
+      if(!Tasks.await(task,30,TimeUnit.SECONDS).isEmpty()&&!cancelled.get())hits.add(p);
+     }catch(java.util.concurrent.TimeoutException ex){errors++;break;}
+     catch(Exception ex){if(cancelled.get())break;errors++;}
      finally{if(b!=null)b.recycle();}
      final int scanned=++done;
      if(scanned%8==0||scanned==photos.size())a.runOnUiThread(()->{if(dialog.isShowing())progress.setText(scanned+" / "+photos.size());});
@@ -532,8 +541,9 @@ final class FaceScan {
    a.runOnUiThread(()->{
     if(a.isDestroyed()||a.isFinishing())return;
     dialog.dismiss();
-    if(cancelled.get()||!a.hasPermission()||processed!=photos.size())return;
+    if(cancelled.get()||!a.hasPermission())return;
     String summary=hits.size()+" fotoğrafta yüz bulundu. "+failures+" hata.";
+    if(processed!=photos.size())summary+=" Tarama tamamlanamadı ("+processed+" / "+photos.size()+").";
     if(hits.isEmpty()){new AlertDialog.Builder(a).setTitle("Yüz algılama").setMessage(summary).setPositiveButton("Kapat",null).show();return;}
     String[] names=new String[hits.size()];
     for(int i=0;i<hits.size();i++)names[i]=hits.get(i).name;
