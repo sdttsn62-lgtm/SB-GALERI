@@ -128,6 +128,16 @@ jobs:
           target: google_apis
           disable-animations: true
           script: cd project && gradle --no-daemon --stacktrace connectedDebugAndroidTest
+      - name: Android 15 runtime compatibility
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SB_SIGNING_PASSWORD: ${{ secrets.SB_SIGNING_PASSWORD }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: cd project && gradle --no-daemon --stacktrace connectedDebugAndroidTest && adb logcat -d -s SBPerformance:I
       - name: Lint
         working-directory: project
         id: lint
