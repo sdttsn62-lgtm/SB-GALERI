@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 43; versionName '12.4.14'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 44; versionName '12.4.15'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -530,7 +530,11 @@ final class FaceScan {
    FaceDetector detector=null;
    com.google.mlkit.vision.label.ImageLabeler labeler=null;
    LabelIndex index=null;
+   FaceEmbeddingModel embedding=null;
+   FaceGroups groups=new FaceGroups(128,.85,2000);
+   Map<Integer,LinkedHashSet<MainActivity.Photo>> people=new LinkedHashMap<>();
    try{
+    if(term==null)embedding=openEmbedding(a);
     if(term!=null)index=new LabelIndex(a);
     if(term!=null)labeler=com.google.mlkit.vision.label.ImageLabeling.getClient(new com.google.mlkit.vision.label.defaults.ImageLabelerOptions.Builder().setConfidenceThreshold(.75f).build());
     else detector=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).build());
@@ -553,9 +557,17 @@ final class FaceScan {
        if(!cancelled.get()){index.put(p.uri.toString(),p.size,p.filedate,detected);for(String label:detected)if(LabelTerms.matches(term,label)){hits.add(p);break;}}
       }else{
       com.google.android.gms.tasks.Task<List<Face>> task=detector.process(InputImage.fromBitmap(input,0));
-      task.addOnCompleteListener(Runnable::run,t->input.recycle());
-      b=null; // The asynchronous detector owns the bitmap until completion.
-      int faces=Tasks.await(task,30,TimeUnit.SECONDS).size();
+      List<Face> found;
+      try{found=Tasks.await(task,30,TimeUnit.SECONDS);}
+      catch(Exception ex){task.addOnCompleteListener(Runnable::run,t->input.recycle());b=null;throw ex;}
+      int faces=found.size();
+      for(Face face:found){
+       if(cancelled.get())break;
+       android.graphics.Rect rect=new android.graphics.Rect(face.getBoundingBox());
+       if(!rect.intersect(0,0,input.getWidth(),input.getHeight())||rect.width()<48||rect.height()<48)continue;
+       try{int id=groups.add(embedding.infer(faceInput(input,rect)));people.computeIfAbsent(id,k->new LinkedHashSet<>()).add(p);}
+       catch(IllegalStateException ex){errors++;break;}
+      }
       if(faces>0&&!cancelled.get()){hits.add(p);(faces==1?single:multiple).add(p);}
       }
      }catch(java.util.concurrent.TimeoutException ex){errors++;break;}
@@ -565,7 +577,7 @@ final class FaceScan {
      if(scanned%8==0||scanned==photos.size())a.runOnUiThread(()->{if(dialog.isShowing())progress.setText(scanned+" / "+photos.size());});
     }
    }catch(Exception ex){errors++;}
-   finally{if(detector!=null)detector.close();if(labeler!=null)labeler.close();if(index!=null)index.close();}
+   finally{if(embedding!=null)embedding.close();if(detector!=null)detector.close();if(labeler!=null)labeler.close();if(index!=null)index.close();}
    final int failures=errors,processed=done;
    a.runOnUiThread(()->{
     if(a.isDestroyed()||a.isFinishing())return;
@@ -576,14 +588,36 @@ final class FaceScan {
     if(hits.isEmpty()){new AlertDialog.Builder(a).setTitle(term==null?"Yüz algılama":"AI fotoğraf arama").setMessage(summary).setPositiveButton("Kapat",null).show();return;}
     if(term!=null){showResults(a,hits,summary,0);return;}
     final String resultSummary=summary;
-    String[] categories={"Tüm yüzlü fotoğraflar ("+hits.size()+")","Tek yüz ("+single.size()+")","Birden fazla yüz ("+multiple.size()+")"};
+    String[] categories={"Tüm yüzlü fotoğraflar ("+hits.size()+")","Tek yüz ("+single.size()+")","Birden fazla yüz ("+multiple.size()+")","Deneysel kişi grupları"};
     new AlertDialog.Builder(a).setTitle(resultSummary).setItems(categories,(d,n)->{
+     if(n==3){showPeople(a,people);return;}
      List<MainActivity.Photo> chosen=n==1?single:n==2?multiple:hits;
      if(chosen.isEmpty()){new AlertDialog.Builder(a).setMessage("Bu kategoride fotoğraf bulunamadı.").setPositiveButton("Kapat",null).show();return;}
      showResults(a,chosen,categories[n],0);
     }).setNegativeButton("Kapat",null).show();
    });
   },"sb-face-scan").start();
+ }
+ private static FaceEmbeddingModel openEmbedding(MainActivity a)throws java.io.IOException{
+  try(java.io.InputStream in=a.getAssets().open("models/mobilefacenet.tflite");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+   byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>16000000)throw new java.io.IOException("model size");}
+   java.nio.ByteBuffer model=java.nio.ByteBuffer.allocateDirect(out.size()).order(java.nio.ByteOrder.nativeOrder());model.put(out.toByteArray());model.rewind();return new FaceEmbeddingModel(model,112,128);
+  }
+ }
+ private static java.nio.ByteBuffer faceInput(Bitmap source,android.graphics.Rect rect){
+  Bitmap crop=Bitmap.createBitmap(source,rect.left,rect.top,rect.width(),rect.height());Bitmap scaled=Bitmap.createScaledBitmap(crop,112,112,true);
+  try{int[] pixels=new int[112*112];scaled.getPixels(pixels,0,112,0,0,112,112);
+   java.nio.ByteBuffer buf=java.nio.ByteBuffer.allocateDirect(3*pixels.length*4).order(java.nio.ByteOrder.nativeOrder());
+   for(int c=0;c<3;c++)for(int p:pixels)buf.putFloat(((p>>(16-8*c))&255)/255f);buf.rewind();return buf;
+  }finally{if(scaled!=crop&&scaled!=source)scaled.recycle();if(crop!=source)crop.recycle();}
+ }
+ private static void showPeople(MainActivity a,Map<Integer,LinkedHashSet<MainActivity.Photo>> people){
+  ArrayList<ArrayList<MainActivity.Photo>> albums=new ArrayList<>();
+  for(LinkedHashSet<MainActivity.Photo> group:people.values())if(group.size()>1)albums.add(new ArrayList<>(group));
+  albums.sort((x,y)->Integer.compare(y.size(),x.size()));
+  if(albums.isEmpty()){new AlertDialog.Builder(a).setMessage("Birden fazla fotoğrafta eşleşen grup bulunamadı.").setPositiveButton("Kapat",null).show();return;}
+  String[] names=new String[albums.size()];for(int i=0;i<names.length;i++)names[i]="Kişi grubu "+(i+1)+" ("+albums.get(i).size()+")";
+  new AlertDialog.Builder(a).setTitle("Deneysel kişi grupları").setItems(names,(d,n)->showResults(a,albums.get(n),names[n],0)).setNegativeButton("Kapat",null).show();
  }
  private static void showResults(MainActivity a,List<MainActivity.Photo> hits,String summary,int start){
   if(a.isDestroyed()||a.isFinishing()||!a.hasPermission())return;
