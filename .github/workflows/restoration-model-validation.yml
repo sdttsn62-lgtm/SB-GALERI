@@ -1,0 +1,44 @@
+name: Restoration model validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/restoration-model-validation.yml'
+jobs:
+  realesrgan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install numpy onnx onnxruntime
+      - name: Fetch official weights and architecture
+        run: |
+          curl -fL --retry 3 -o weights.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth
+          curl -fL --retry 3 -o srvgg_arch.py https://raw.githubusercontent.com/xinntao/Real-ESRGAN/v0.3.0/realesrgan/archs/srvgg_arch.py
+          sha256sum weights.pth srvgg_arch.py
+      - name: Validate and export actual network
+        run: |
+          python - <<'PY'
+          import sys, types, torch, numpy as np, onnxruntime as ort
+          class Registry:
+              def register(self): return lambda cls: cls
+          for name in ('basicsr','basicsr.utils','basicsr.utils.registry'):
+              sys.modules[name]=types.ModuleType(name)
+          sys.modules['basicsr.utils.registry'].ARCH_REGISTRY=Registry()
+          from srvgg_arch import SRVGGNetCompact
+          m=SRVGGNetCompact(num_in_ch=3,num_out_ch=3,num_feat=64,num_conv=32,upscale=4,act_type='prelu').eval()
+          ckpt=torch.load('weights.pth',map_location='cpu',weights_only=True)
+          m.load_state_dict(ckpt.get('params_ema',ckpt.get('params')),strict=True)
+          x=torch.rand(1,3,64,64)
+          with torch.no_grad(): y=m(x).numpy()
+          assert y.shape==(1,3,256,256) and np.isfinite(y).all()
+          torch.onnx.export(m,x,'realesr-general-x4v3.onnx',opset_version=17,input_names=['image'],output_names=['restored'])
+          actual=ort.InferenceSession('realesr-general-x4v3.onnx',providers=['CPUExecutionProvider']).run(None,{'image':x.numpy()})[0]
+          np.testing.assert_allclose(actual,y,rtol=1e-3,atol=1e-4)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-restoration-onnx
+          path: realesr-general-x4v3.onnx
