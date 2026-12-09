@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 47; versionName '12.4.18'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 48; versionName '12.4.19'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -978,7 +978,9 @@ final class RestorationPreview {
      if(fd==null)throw new IOException("source");
      BitmapRegionDecoder decoder=BitmapRegionDecoder.newInstance(fd.getFileDescriptor(),false);
      try{
-      int w=decoder.getWidth(),h=decoder.getHeight();
+      int rw=decoder.getWidth(),rh=decoder.getHeight(),o=1;
+      try(InputStream exif=a.getContentResolver().openInputStream(uri)){if(exif!=null)o=new androidx.exifinterface.media.ExifInterface(exif).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,1);}catch(IOException ignored){}
+      int w=o>=5&&o<=8?rh:rw,h=o>=5&&o<=8?rw:rh;
       if(w<1||h<1||w>8192||h>8192||(long)w*h>24000000L)throw new IOException("image limit");
       long estimate=(long)w*h*48+16000000L;
       if(a.getCacheDir().getUsableSpace()<estimate*2)throw new IOException("disk space");
@@ -989,9 +991,11 @@ final class RestorationPreview {
          if(cancel.get()||a.isDestroyed()||a.isFinishing())throw new IOException("cancelled");
          int x0=Math.max(0,left-16),y0=Math.max(0,top-16),x1=Math.min(w,left+48),y1=Math.min(h,top+48);
          BitmapFactory.Options opts=new BitmapFactory.Options();opts.inPreferredConfig=Bitmap.Config.ARGB_8888;
-         Bitmap tile=decoder.decodeRegion(new Rect(x0,y0,x1,y1),opts);if(tile==null)throw new IOException("region");
+         int[] p0=Orientation.raw(x0,y0,rw,rh,o),p1=Orientation.raw(x1-1,y1-1,rw,rh,o);
+         int rx=Math.min(p0[0],p1[0]),ry=Math.min(p0[1],p1[1]);
+         Bitmap tile=decoder.decodeRegion(new Rect(rx,ry,Math.max(p0[0],p1[0])+1,Math.max(p0[1],p1[1])+1),opts);if(tile==null)throw new IOException("region");
          float[] rgb=new float[12288];
-         try{for(int y=0;y<64;y++)for(int x=0;x<64;x++){int p=tile.getPixel(Math.max(0,Math.min(tile.getWidth()-1,left+x-16-x0)),Math.max(0,Math.min(tile.getHeight()-1,top+y-16-y0)));int i=y*64+x;rgb[i]=Color.red(p)/255f;rgb[4096+i]=Color.green(p)/255f;rgb[8192+i]=Color.blue(p)/255f;}}finally{tile.recycle();}
+         try{for(int y=0;y<64;y++)for(int x=0;x<64;x++){int[] xy=Orientation.raw(Math.max(0,Math.min(w-1,left+x-16)),Math.max(0,Math.min(h-1,top+y-16)),rw,rh,o);int p=tile.getPixel(xy[0]-rx,xy[1]-ry);int i=y*64+x;rgb[i]=Color.red(p)/255f;rgb[4096+i]=Color.green(p)/255f;rgb[8192+i]=Color.blue(p)/255f;}}finally{tile.recycle();}
          float[][][] y=model.infer(rgb)[0];int tw=Math.min(32,w-left)*4;
          for(int row=0;row<th;row++)for(int col=0;col<tw;col++)strip[row*w*4+left*4+col]=Color.rgb(channel(y[0][row+64][col+64]),channel(y[1][row+64][col+64]),channel(y[2][row+64][col+64]));
         }
@@ -1022,3 +1026,28 @@ final class RestorationPreview {
  private static int channel(float v){if(!Float.isFinite(v))throw new IllegalStateException("invalid output");return Math.round(Math.max(0,Math.min(1,v))*255);}
 }
 """,encoding="utf-8")
+
+(src/"Orientation.java").write_text("""package com.mihenk.galeri;
+final class Orientation {
+ static int[] raw(int x,int y,int w,int h,int o){
+  switch(o){case 2:return new int[]{w-1-x,y};case 3:return new int[]{w-1-x,h-1-y};case 4:return new int[]{x,h-1-y};case 5:return new int[]{y,x};case 6:return new int[]{y,h-1-x};case 7:return new int[]{w-1-y,h-1-x};case 8:return new int[]{w-1-y,x};default:return new int[]{x,y};}
+ }
+}
+""",encoding="utf-8")
+(root/"tests/DiskPngTest.java").write_text("""package com.mihenk.galeri;
+import java.io.*;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+public class DiskPngTest {
+ public static void main(String[] args)throws Exception{
+  File f=File.createTempFile("sb-png",".png");
+  try{try(DiskPng png=new DiskPng(f,3,2)){png.row(new int[]{0xff0000,0x00ff00,0x0000ff},0);png.row(new int[]{0xffffff,0,0x123456},0);png.finish();}
+   BufferedImage b=ImageIO.read(f);if(b==null||b.getWidth()!=3||b.getHeight()!=2||(b.getRGB(2,1)&0xffffff)!=0x123456||(b.getRGB(0,0)&0xffffff)!=0xff0000)throw new AssertionError("PNG round trip");
+   int[][] expected={{0,0},{2,0},{2,1},{0,1},{0,0},{0,1},{2,1},{2,0}};
+   for(int o=1;o<=8;o++){int[] p=Orientation.raw(0,0,3,2,o);if(!java.util.Arrays.equals(p,expected[o-1]))throw new AssertionError("orientation "+o);}
+  }finally{f.delete();}
+ }
+}
+""",encoding="utf-8")
+with run_script.open("a",encoding="utf-8") as f:
+    f.write('\n( set -e; tmp=$(mktemp -d); trap \'rm -rf "$tmp"\' EXIT; javac -d "$tmp" app/src/main/java/com/mihenk/galeri/DiskPng.java app/src/main/java/com/mihenk/galeri/Orientation.java tests/DiskPngTest.java; java -cp "$tmp" com.mihenk.galeri.DiskPngTest )\n')
