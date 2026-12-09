@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 35; versionName '12.4.6'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 36; versionName '12.4.7'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -478,8 +478,8 @@ replace(m,'tile("Videolar","WhatsApp, büyük videolar ve benzerlik","",extra::v
 replace(m," void startScan(boolean visual){",''' void labelSearchMenu(){
   if(busy||!hasPermission())return;
   android.widget.EditText query=new android.widget.EditText(this);
-  query.setHint("Örn. cat, dog, flower");
-  new AlertDialog.Builder(this).setTitle("AI fotoğraf arama").setMessage("Modelin İngilizce etiketleriyle cihazda arama yapar. Fotoğraflar gönderilmez.").setView(query).setNegativeButton("Vazgeç",null).setPositiveButton("Ara",(d,n)->{
+  query.setHint("Örn. kedi, köpek, çiçek");
+  new AlertDialog.Builder(this).setTitle("AI fotoğraf arama").setMessage("Desteklenen Türkçe sözcükler ve İngilizce model etiketleriyle cihazda arama yapar. Fotoğraflar gönderilmez.").setView(query).setNegativeButton("Vazgeç",null).setPositiveButton("Ara",(d,n)->{
    if(busy||!hasPermission())return;
    String term=query.getText().toString().trim();if(term.isEmpty())return;
    ArrayList<Photo> work=new ArrayList<>();for(Photo p:all)if(!p.trashed)work.add(p);
@@ -542,7 +542,7 @@ final class FaceScan {
       if(term!=null){
        com.google.android.gms.tasks.Task<List<com.google.mlkit.vision.label.ImageLabel>> labels=labeler.process(InputImage.fromBitmap(input,0));
        labels.addOnCompleteListener(Runnable::run,t->input.recycle());b=null;
-       for(com.google.mlkit.vision.label.ImageLabel label:Tasks.await(labels,30,TimeUnit.SECONDS))if(!cancelled.get()&&label.getText().equalsIgnoreCase(term)){hits.add(p);break;}
+       for(com.google.mlkit.vision.label.ImageLabel label:Tasks.await(labels,30,TimeUnit.SECONDS))if(!cancelled.get()&&LabelTerms.matches(term,label.getText())){hits.add(p);break;}
       }else{
       com.google.android.gms.tasks.Task<List<Face>> task=detector.process(InputImage.fromBitmap(input,0));
       task.addOnCompleteListener(Runnable::run,t->input.recycle());
@@ -664,3 +664,33 @@ public class FaceGroupsTest {
 """,encoding="utf-8")
 with (root/"tests/run.sh").open("a",encoding="utf-8") as f:
     f.write('\n( set -e; tmp=$(mktemp -d); trap \'rm -rf "$tmp"\' EXIT; javac -d "$tmp" app/src/main/java/com/mihenk/galeri/FaceGroups.java tests/FaceGroupsTest.java; java -cp "$tmp" com.mihenk.galeri.FaceGroupsTest )\n')
+
+# Local Turkish aliases for model labels; no inferred labels or translation service.
+(src/"LabelTerms.java").write_text("""package com.mihenk.galeri;
+import java.util.*;
+import java.text.Normalizer;
+final class LabelTerms {
+ private static final Map<String,String> ALIASES=new HashMap<>();
+ static {
+  String[][] pairs={{"kedi","cat"},{"köpek","dog"},{"çiçek","flower"},{"araba","car"},{"otomobil","car"},{"yemek","food"},{"dağ","mountain"},{"deniz","sea"},{"ağaç","tree"},{"kuş","bird"},{"gökyüzü","sky"},{"bisiklet","bicycle"},{"uçak","airplane"},{"tekne","boat"},{"kar","snow"},{"plaj","beach"},{"sahil","beach"},{"güneş","sun"},{"ev","house"},{"bina","building"},{"kitap","book"},{"pasta","cake"},{"kahve","coffee"},{"orman","forest"}};
+  for(String[] p:pairs)ALIASES.put(normalize(p[0]),p[1]);
+ }
+ static String normalize(String s){
+  return Normalizer.normalize(s.trim().toLowerCase(Locale.ROOT),Normalizer.Form.NFD).replaceAll("\\\\p{M}+","").replace('ı','i');
+ }
+ static boolean matches(String query,String label){
+  String q=normalize(query),l=normalize(label);
+  return !q.isEmpty()&&(q.equals(l)||ALIASES.getOrDefault(q,q).equals(l));
+ }
+}
+""",encoding="utf-8")
+(root/"tests/LabelTermsTest.java").write_text("""package com.mihenk.galeri;
+public class LabelTermsTest {
+ public static void main(String[] args){
+  if(!LabelTerms.matches(" KÖPEK ","Dog")||!LabelTerms.matches("cicek","Flower")||!LabelTerms.matches("DAĞ","Mountain")||!LabelTerms.matches("cat","Cat")||LabelTerms.matches("kedi","Dog")||LabelTerms.matches("",""))throw new AssertionError("label matching");
+  System.out.println("PASS Turkish label aliases");
+ }
+}
+""",encoding="utf-8")
+with (root/"tests/run.sh").open("a",encoding="utf-8") as f:
+    f.write('\n( set -e; tmp=$(mktemp -d); trap \'rm -rf "$tmp"\' EXIT; javac -d "$tmp" app/src/main/java/com/mihenk/galeri/LabelTerms.java tests/LabelTermsTest.java; java -cp "$tmp" com.mihenk.galeri.LabelTermsTest )\n')
