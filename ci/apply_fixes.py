@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 22; versionName '12.3.3'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 23; versionName '12.3.4'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -185,7 +185,7 @@ replace(m,'add(gridBar,button("Seç",false,this::selectionMenu),-2,-2);','add(gr
 replace(m,'if(!selected.isEmpty())toggle(shown.get(pos));else detail(shown.get(pos));','if(selectionMode||!selected.isEmpty())toggle(shown.get(pos));else detail(shown.get(pos));')
 replace(m,'tab=n;selected.clear();','tab=n;selectionMode=false;selected.clear();')
 replace(m,'category=-1;selected.clear();renderChips();','category=-1;selectionMode=false;selected.clear();renderChips();')
-replace(m,'if(!selected.isEmpty()){selected.clear();refresh();return;}','if(selectionMode||!selected.isEmpty()){selectionMode=false;selected.clear();refresh();return;}')
+replace(m,'if(!selected.isEmpty()){selected.clear();refresh();return;}','if(selectionMode||!selected.isEmpty()){selectionMode=false;selected.clear();selectionChanged();return;}')
 replace(m,'if(!selected.add(p.key))selected.remove(p.key);','selectionMode=true;if(!selected.add(p.key))selected.remove(p.key);')
 replace(m,'selected.clear();for(Photo p:shown){if((p.favorite&&!p.trashed)','selectionMode=n!=3;selected.clear();for(Photo p:shown){if((p.favorite&&!p.trashed)')
 start=m.read_text(encoding="utf-8")
@@ -218,7 +218,7 @@ replace(m,old,''' void pickVisible(boolean invert){
   action.removeAllViews();selectionTrash=inTrash;
   action.setVisibility(View.VISIBLE);action.setOrientation(LinearLayout.VERTICAL);
   LinearLayout top=horizontal();top.setGravity(Gravity.CENTER_VERTICAL);
-  TextView close=button("×",false,()->{selectionMode=false;selected.clear();refresh();});close.setContentDescription("Seçimi kapat");add(top,close,dp(44),dp(48));
+  TextView close=button("×",false,()->{selectionMode=false;selected.clear();selectionChanged();});close.setContentDescription("Seçimi kapat");add(top,close,dp(44),dp(48));
   selectionCount=text("",14,INK);top.addView(selectionCount,new LinearLayout.LayoutParams(0,-2,1));
   TextView selectAll=button("Tümünü seç",false,()->pickVisible(false));selectAll.setContentDescription("Görünen fotoğrafların tümünü seç");add(top,selectAll,-2,dp(48));
   TextView more=button("•••",false,this::selectionMenu);more.setContentDescription("Seçim seçenekleri");add(top,more,dp(44),dp(48));action.addView(top);
