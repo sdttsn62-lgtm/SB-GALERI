@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 45; versionName '12.4.16'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 46; versionName '12.4.17'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -914,5 +914,40 @@ final class RestorationPreview {
   }catch(Exception e){if(target!=null)try{resolver.delete(target,null,null);}catch(Exception ignored){}return false;}
  }
  private static int channel(float v){if(!Float.isFinite(v))throw new IllegalStateException("invalid model output");return Math.round(Math.max(0,Math.min(1,v))*255);}
+}
+""",encoding="utf-8")
+
+# Streaming PNG writer: one output strip in memory, compressed bytes on disk.
+(src/"DiskPng.java").write_text("""package com.mihenk.galeri;
+import java.io.*;
+import java.util.zip.*;
+final class DiskPng implements Closeable {
+ private final DataOutputStream out;
+ private final Deflater deflater=new Deflater(3);
+ private final int width,height;
+ private int rows;
+ private boolean finished;
+ private final byte[] compressed=new byte[32768];
+ DiskPng(File file,int width,int height)throws IOException{
+  if(width<=0||height<=0||width>32768||height>32768)throw new IllegalArgumentException("dimensions");
+  this.width=width;this.height=height;
+  out=new DataOutputStream(new BufferedOutputStream(new FileOutputStream(file)));
+  try{out.writeLong(0x89504e470d0a1a0aL);ByteArrayOutputStream bytes=new ByteArrayOutputStream();DataOutputStream header=new DataOutputStream(bytes);header.writeInt(width);header.writeInt(height);header.write(new byte[]{8,2,0,0,0});chunk("IHDR",bytes.toByteArray(),13);}
+  catch(IOException e){out.close();deflater.end();throw e;}
+ }
+ private void chunk(String type,byte[] data,int n)throws IOException{
+  byte[] tag=type.getBytes(java.nio.charset.StandardCharsets.US_ASCII);CRC32 crc=new CRC32();crc.update(tag);crc.update(data,0,n);out.writeInt(n);out.write(tag);out.write(data,0,n);out.writeInt((int)crc.getValue());
+ }
+ void row(int[] pixels,int offset)throws IOException{
+  if(finished||rows>=height||offset<0||pixels.length-offset<width)throw new IllegalArgumentException("row");
+  byte[] raw=new byte[1+width*3];for(int x=0;x<width;x++){int p=pixels[offset+x];raw[1+3*x]=(byte)(p>>16);raw[2+3*x]=(byte)(p>>8);raw[3+3*x]=(byte)p;}
+  deflater.setInput(raw);while(!deflater.needsInput()){int n=deflater.deflate(compressed);if(n>0)chunk("IDAT",compressed,n);}rows++;
+ }
+ void finish()throws IOException{
+  if(finished||rows!=height)throw new IOException("incomplete PNG");
+  deflater.finish();while(!deflater.finished()){int n=deflater.deflate(compressed);if(n>0)chunk("IDAT",compressed,n);}
+  chunk("IEND",new byte[0],0);out.flush();finished=true;
+ }
+ public void close()throws IOException{try{out.close();}finally{deflater.end();}}
 }
 """,encoding="utf-8")
