@@ -20,7 +20,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Extract source package
@@ -113,6 +113,21 @@ jobs:
         env:
           SB_SIGNING_PASSWORD: ${{ secrets.SB_SIGNING_PASSWORD }}
         run: gradle --no-daemon --stacktrace assembleDebug
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android AI runtime tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SB_SIGNING_PASSWORD: ${{ secrets.SB_SIGNING_PASSWORD }}
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: cd project && gradle --no-daemon --stacktrace connectedDebugAndroidTest
       - name: Lint
         working-directory: project
         id: lint
