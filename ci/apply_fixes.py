@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 30; versionName '12.4.1'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 31; versionName '12.4.2'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -550,8 +550,15 @@ import java.util.*;
 final class FaceGroups {
  private final double threshold;
  private final int dimensions;
+ private final int maxEmbeddings;
+ private int count;
  private final ArrayList<ArrayList<float[]>> groups=new ArrayList<>();
  FaceGroups(int dimensions,double threshold){
+  this(dimensions,threshold,10000);
+ }
+ FaceGroups(int dimensions,double threshold,int maxEmbeddings){
+  if(maxEmbeddings<1||dimensions>4096||(long)dimensions*maxEmbeddings>16000000L)throw new IllegalArgumentException("embedding budget");
+  this.maxEmbeddings=maxEmbeddings;
   if(dimensions<1||!Double.isFinite(threshold)||threshold<=0||threshold>1)throw new IllegalArgumentException("embedding configuration");
   this.dimensions=dimensions;this.threshold=threshold;
  }
@@ -570,6 +577,7 @@ final class FaceGroups {
  // Complete-link assignment avoids merging dissimilar faces through a chain of intermediate matches.
  // The threshold must be calibrated for the actual embedding model before enabling any UI.
  int add(float[] raw){
+  if(count>=maxEmbeddings)throw new IllegalStateException("embedding budget exhausted");
   float[] value=normalize(raw);int best=-1;double bestScore=threshold;
   for(int i=0;i<groups.size();i++){
    double score=1;
@@ -577,11 +585,11 @@ final class FaceGroups {
    if(score>=threshold&&(best<0||score>bestScore)){best=i;bestScore=score;}
   }
   if(best<0){best=groups.size();groups.add(new ArrayList<>());}
-  groups.get(best).add(value);return best;
+  groups.get(best).add(value);count++;return best;
  }
  int size(){return groups.size();}
  int members(int group){return groups.get(group).size();}
- void clear(){for(ArrayList<float[]> group:groups)for(float[] member:group)Arrays.fill(member,0);groups.clear();}
+ void clear(){for(ArrayList<float[]> group:groups)for(float[] member:group)Arrays.fill(member,0);groups.clear();count=0;}
 }
 """,encoding="utf-8")
 (root/"tests/FaceGroupsTest.java").write_text("""package com.mihenk.galeri;
@@ -598,6 +606,11 @@ public class FaceGroupsTest {
   invalid(g,new float[]{0,0,0});invalid(g,new float[]{Float.NaN,1,0});invalid(g,new float[]{1,0});
   check(g.size()==3&&g.members(0)==3,"group counts");
   g.clear();check(g.size()==0,"clear");
+  FaceGroups bounded=new FaceGroups(3,.8,1);
+  bounded.add(new float[]{1,0,0});
+  try{bounded.add(new float[]{1,0,0});throw new AssertionError("budget exceeded");}catch(IllegalStateException expected){}
+  check(bounded.members(0)==1,"budget preserves group");
+  bounded.clear();check(bounded.add(new float[]{1,0,0})==0,"budget reset");
   System.out.println("PASS face embedding clustering: normalization, conservative matching, invalid inputs, clear");
  }
 }
