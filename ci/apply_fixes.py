@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.4.2'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 50; versionName '12.4.21'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 51; versionName '12.4.22'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -985,7 +985,10 @@ final class RestorationPreview {
       int w=o>=5&&o<=8?rh:rw,h=o>=5&&o<=8?rw:rh;
       if(w<1||h<1||w>8192||h>8192||(long)w*h>24000000L)throw new IOException("image limit");
       long estimate=(long)w*h*48+16000000L;
-      if(a.getCacheDir().getUsableSpace()<estimate*2)throw new IOException("disk space");
+      android.os.storage.StorageManager storage=a.getSystemService(android.os.storage.StorageManager.class);
+      java.util.UUID volume=storage.getUuidForPath(a.getCacheDir());
+      if(storage.getAllocatableBytes(volume)<estimate*2)throw new IOException("disk space");
+      storage.allocateBytes(volume,estimate*2);
       try(DiskPng png=new DiskPng(temp,w*4,h*4)){
        for(int top=0;top<h;top+=32){
         int th=Math.min(32,h-top)*4;int[] strip=new int[w*4*th];
@@ -1119,3 +1122,10 @@ replace(p," @Test public void testFaceInferenceRepeatability()", """ @Test publi
   }
  }
  @Test public void testFaceInferenceRepeatability()""".replace("y[0][128][128]","y[0][0][128][128]"))
+
+# The same resolution-independent vector assets remain available at all densities.
+# Raster launcher artwork is density-independent fallback; Android scales it as needed.
+fallback=res/"drawable-nodpi"
+fallback.mkdir(exist_ok=True)
+(fallback/"ic_launcher.webp").write_bytes(logo_bytes)
+(logo_dir/"ic_launcher.webp").unlink()
