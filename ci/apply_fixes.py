@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.4.2'\n implementation 'androidx.appcompat:appcompat:1.8.0'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 54; versionName '12.4.25'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 55; versionName '12.4.26'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -1162,3 +1162,26 @@ viewer=viewer[:end]+"""@Override public boolean performAccessibilityAction(int a
   }
   """+viewer[end:]
 v.write_text(viewer,encoding="utf-8")
+
+# Generate actual density-specific launcher artwork using the original embedded image.
+from PIL import Image
+from io import BytesIO
+with Image.open(BytesIO(logo_bytes)) as logo:
+    for density,px in (("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)):
+        folder=res/("drawable-"+density)
+        folder.mkdir(exist_ok=True)
+        logo.resize((px,px),Image.Resampling.LANCZOS).save(folder/"ic_launcher.webp",format="WEBP",lossless=True)
+(fallback/"ic_launcher.webp").unlink()
+# Route confirmed taps through the touch handler, including delayed confirmation.
+viewer=v.read_text(encoding="utf-8")
+start=viewer.index("class ZoomImage")
+prefix=viewer[:start]
+zoom=viewer[start:]
+old="@Override public boolean onSingleTapConfirmed(MotionEvent e){performClick();return true;}"
+assert old in zoom
+zoom=zoom.replace(old,"@Override public boolean onSingleTapConfirmed(MotionEvent e){confirmedTap=true;MotionEvent click=MotionEvent.obtain(e);try{onTouchEvent(click);}finally{click.recycle();}return true;}",1)
+import re
+zoom,n=re.subn(r"(public boolean onTouchEvent\(MotionEvent \w+\)\s*\{)",r"\1 if(confirmedTap){confirmedTap=false;performClick();return true;}",zoom,count=1)
+assert n==1
+zoom=zoom.replace("ZoomImage(){","private boolean confirmedTap;\n  ZoomImage(){",1)
+v.write_text(prefix+zoom,encoding="utf-8")
