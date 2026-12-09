@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 42; versionName '12.4.13'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 43; versionName '12.4.14'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -805,29 +805,39 @@ final class RestorationPreview {
   new Thread(()->{
    Bitmap result=null,source=null,tile=null;
    try{
-    source=a.getContentResolver().loadThumbnail(uri,new Size(64,64),null);
-    tile=Bitmap.createScaledBitmap(source,64,64,true);
-    int[] pixels=new int[4096];tile.getPixels(pixels,0,64,0,0,64,64);
-    float[] rgb=new float[12288];
-    for(int i=0;i<4096;i++){rgb[i]=Color.red(pixels[i])/255f;rgb[4096+i]=Color.green(pixels[i])/255f;rgb[8192+i]=Color.blue(pixels[i])/255f;}
+    source=ImageDecoder.decodeBitmap(ImageDecoder.createSource(a.getContentResolver(),uri),(decoder,info,src)->{
+     long pixels=(long)info.getSize().getWidth()*info.getSize().getHeight();
+     if(pixels>1000000L)throw new IllegalArgumentException("full resolution exceeds safe memory budget");
+     decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+    });
     byte[] bytes;
     try(InputStream in=a.getAssets().open("models/realesr-general-x4v3.onnx");ByteArrayOutputStream out=new ByteArrayOutputStream()){
      byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>16000000)throw new IOException("model size");}bytes=out.toByteArray();
     }
     try(RestorationModel model=new RestorationModel(bytes)){
-     float[][][] y=model.infer(rgb)[0];int[] output=new int[65536];
-     for(int i=0;i<output.length;i++){int row=i/256,col=i%256;output[i]=Color.rgb(channel(y[0][row][col]),channel(y[1][row][col]),channel(y[2][row][col]));}
-     result=Bitmap.createBitmap(output,256,256,Bitmap.Config.ARGB_8888);
+     result=Bitmap.createBitmap(source.getWidth()*4,source.getHeight()*4,Bitmap.Config.ARGB_8888);
+     int w=source.getWidth(),h=source.getHeight();
+     for(int top=0;top<h;top+=32)for(int left=0;left<w;left+=32){
+      if(a.isDestroyed()||a.isFinishing())throw new IOException("cancelled");
+      float[] rgb=new float[12288];
+      for(int y=0;y<64;y++)for(int x=0;x<64;x++){
+       int p=source.getPixel(Math.max(0,Math.min(w-1,left+x-16)),Math.max(0,Math.min(h-1,top+y-16)));
+       int i=y*64+x;rgb[i]=Color.red(p)/255f;rgb[4096+i]=Color.green(p)/255f;rgb[8192+i]=Color.blue(p)/255f;
+      }
+      float[][][] y=model.infer(rgb)[0];int tw=Math.min(32,w-left)*4,th=Math.min(32,h-top)*4;int[] output=new int[tw*th];
+      for(int row=0;row<th;row++)for(int col=0;col<tw;col++)output[row*tw+col]=Color.rgb(channel(y[0][row+64][col+64]),channel(y[1][row+64][col+64]),channel(y[2][row+64][col+64]));
+      result.setPixels(output,0,tw,left*4,top*4,tw,th);
+     }
     }
-   }catch(Exception ex){android.util.Log.w("SBRestoration","Preview failed",ex);}
+   }catch(Exception | OutOfMemoryError ex){if(result!=null){result.recycle();result=null;}android.util.Log.w("SBRestoration","Preview failed",ex);}
    finally{if(tile!=null&&tile!=source)tile.recycle();if(source!=null)source.recycle();}
    final Bitmap preview=result;
    a.runOnUiThread(()->{
     if(a.isDestroyed()||a.isFinishing()){if(preview!=null)preview.recycle();return;}
     progress.dismiss();
-    if(preview==null){a.toast("AI önizleme oluşturulamadı.");return;}
+    if(preview==null){a.toast("AI işlemi başarısız veya fotoğraf 1 MP sınırını aşıyor.");return;}
     ImageView view=new ImageView(a);view.setImageBitmap(preview);view.setAdjustViewBounds(true);view.setContentDescription("AI çözünürlük artırma önizlemesi");
-    AlertDialog d=new AlertDialog.Builder(a).setTitle("AI önizleme (64 → 256 px)").setView(view).setPositiveButton("Kapat",null).setNeutralButton("Kopyayı kaydet",null).create();
+    AlertDialog d=new AlertDialog.Builder(a).setTitle("AI restorasyon (4×)").setView(view).setPositiveButton("Kapat",null).setNeutralButton("Kopyayı kaydet",null).create();
     d.setOnDismissListener(x->{view.setImageDrawable(null);preview.recycle();});d.show();
     d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(b->{b.setEnabled(false);Bitmap copy=preview.copy(Bitmap.Config.ARGB_8888,false);new Thread(()->{boolean ok=save(a,copy);copy.recycle();a.runOnUiThread(()->{if(!a.isDestroyed()){a.toast(ok?"AI önizleme kopyası kaydedildi.":"Kaydedilemedi.");if(d.isShowing())b.setEnabled(true);}});},"sb-ai-save").start();});
    });
