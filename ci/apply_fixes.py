@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 40; versionName '12.4.11'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 41; versionName '12.4.12'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -787,5 +787,51 @@ final class RestorationModel implements AutoCloseable {
   }
  }
  public synchronized void close() throws OrtException {session.close();}
+}
+""",encoding="utf-8")
+
+# Explicit preview, never overwrite the original.
+replace(v,'a.weight(controls,a.button("Araçlar",false,this::tools));','a.weight(controls,a.button("Araçlar",false,this::tools));a.weight(controls,a.button("AI",false,()->RestorationPreview.show(a,current().uri)));')
+(src/"RestorationPreview.java").write_text("""package com.mihenk.galeri;
+import android.app.*;
+import android.graphics.*;
+import android.net.Uri;
+import android.util.Size;
+import android.widget.ImageView;
+import java.io.*;
+final class RestorationPreview {
+ static void show(MainActivity a,Uri uri){
+  ProgressDialog progress=new ProgressDialog(a);progress.setMessage("AI önizleme hazırlanıyor…");progress.setCancelable(false);progress.show();
+  new Thread(()->{
+   Bitmap result=null,source=null,tile=null;
+   try{
+    source=a.getContentResolver().loadThumbnail(uri,new Size(64,64),null);
+    tile=Bitmap.createScaledBitmap(source,64,64,true);
+    int[] pixels=new int[4096];tile.getPixels(pixels,0,64,0,0,64,64);
+    float[] rgb=new float[12288];
+    for(int i=0;i<4096;i++){rgb[i]=Color.red(pixels[i])/255f;rgb[4096+i]=Color.green(pixels[i])/255f;rgb[8192+i]=Color.blue(pixels[i])/255f;}
+    byte[] bytes;
+    try(InputStream in=a.getAssets().open("models/realesr-general-x4v3.onnx");ByteArrayOutputStream out=new ByteArrayOutputStream()){
+     byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>16000000)throw new IOException("model size");}bytes=out.toByteArray();
+    }
+    try(RestorationModel model=new RestorationModel(bytes)){
+     float[][][] y=model.infer(rgb)[0];int[] output=new int[65536];
+     for(int i=0;i<output.length;i++){int row=i/256,col=i%256;output[i]=Color.rgb(channel(y[0][row][col]),channel(y[1][row][col]),channel(y[2][row][col]));}
+     result=Bitmap.createBitmap(output,256,256,Bitmap.Config.ARGB_8888);
+    }
+   }catch(Exception ex){android.util.Log.w("SBRestoration","Preview failed",ex);}
+   finally{if(tile!=null&&tile!=source)tile.recycle();if(source!=null)source.recycle();}
+   final Bitmap preview=result;
+   a.runOnUiThread(()->{
+    if(a.isDestroyed()||a.isFinishing()){if(preview!=null)preview.recycle();return;}
+    progress.dismiss();
+    if(preview==null){a.toast("AI önizleme oluşturulamadı.");return;}
+    ImageView view=new ImageView(a);view.setImageBitmap(preview);view.setAdjustViewBounds(true);view.setContentDescription("AI çözünürlük artırma önizlemesi");
+    AlertDialog d=new AlertDialog.Builder(a).setTitle("AI önizleme (64 → 256 px)").setView(view).setPositiveButton("Kapat",null).create();
+    d.setOnDismissListener(x->{view.setImageDrawable(null);preview.recycle();});d.show();
+   });
+  },"sb-restoration-preview").start();
+ }
+ private static int channel(float v){if(!Float.isFinite(v))throw new IllegalStateException("invalid model output");return Math.round(Math.max(0,Math.min(1,v))*255);}
 }
 """,encoding="utf-8")
