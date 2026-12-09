@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 24; versionName '12.3.5'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 25; versionName '12.3.6'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -150,7 +150,7 @@ replace(m," void startScan(boolean visual){",''' void autoDateSettings(){
    .setNegativeButton("Vazgeç",null)
    .setPositiveButton(enabled?"Kapat":"Etkinleştir",(d,n)->{
      prefs.edit().putBoolean("auto_exif",!enabled).apply();refresh();
-     if(!enabled&&!all.isEmpty()&&!loadedTrash&&!dates)startScan(false);
+     if(!enabled&&!busy&&hasPermission()&&!permissionRefreshPending&&!all.isEmpty()&&!loadedTrash&&!dates)startScan(false);
    }).show();
  }
  void startScan(boolean visual){''')
