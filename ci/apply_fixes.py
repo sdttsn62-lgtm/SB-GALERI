@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 26; versionName '12.3.7'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 27; versionName '12.3.8'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -200,7 +200,7 @@ replace(m,old,''' void pickVisible(boolean invert){
   }
   selectionChanged();
  }
- TextView selectionCount,selectionPrimary; boolean selectionTrash; final java.util.HashMap<String,Photo> selectionIndex=new java.util.HashMap<>();
+ TextView selectionCount,selectionPrimary; boolean selectionTrash; final java.util.HashMap<String,Photo> selectionIndex=new java.util.HashMap<>(); final java.util.HashMap<String,Integer> selectionPosition=new java.util.HashMap<>();
  void selectionChanged(){
   for(int i=0;i<grid.getChildCount();i++){View child=grid.getChildAt(i);if(child instanceof Cell)((Cell)child).updateSelection();}
   updateAction();
@@ -344,7 +344,7 @@ replace(v,'heading.setText(a.getString(R.string.viewer_heading, index+1, list.si
 replace(m,'selectionMode=true;updateAction();adapter.notifyDataSetChanged();','selectionMode=true;selectionChanged();')
 replace(m,'if(!selected.add(p.key))selected.remove(p.key);adapter.notifyDataSetChanged();updateAction();','if(!selected.add(p.key))selected.remove(p.key);selectionChanged();')
 replace(m,'ArrayList<Photo> selection(){ArrayList<Photo> list=new ArrayList<>();for(Photo p:all)','ArrayList<Photo> selection(){ArrayList<Photo> list=new ArrayList<>();for(Photo p:shown)')
-replace(m,'shown.sort(cmp);adapter.notifyDataSetChanged();','shown.sort(cmp);selectionIndex.clear();for(Photo p:shown)selectionIndex.put(p.key,p);if(!selected.isEmpty())selected.retainAll(selectionIndex.keySet());adapter.notifyDataSetChanged();')
+replace(m,'shown.sort(cmp);adapter.notifyDataSetChanged();','shown.sort(cmp);selectionIndex.clear();selectionPosition.clear();for(int i=0;i<shown.size();i++){Photo p=shown.get(i);selectionIndex.put(p.key,p);selectionPosition.put(p.key,i);}if(!selected.isEmpty())selected.retainAll(selectionIndex.keySet());adapter.notifyDataSetChanged();')
 replace(m,'ImageView im;TextView label,sub,mark;Cell(){','ImageView im;TextView label,sub,mark;Photo boundPhoto;Cell(){')
 replace(m,'void bind(Photo p){if(thumbJob','void updateSelection(){Photo p=boundPhoto;if(p==null)return;setBackground(bg(selected.contains(p.key)?SELECT:BG,10));mark.setText(selected.contains(p.key)?"✓":p.favorite?"★":selectionMode?"○":"");mark.setBackground(bg(selected.contains(p.key)||p.favorite?ACC:BG,14));mark.setTextColor(selected.contains(p.key)||p.favorite?ON_ACC:INK);mark.setVisibility(selectionMode||selected.contains(p.key)||p.favorite?View.VISIBLE:View.GONE);label.setText(getString(R.string.gallery_item_label, selected.contains(p.key)?getString(R.string.selected_prefix):"", p.favorite?getString(R.string.favorite_prefix):"", p.name));}void bind(Photo p){boundPhoto=p;if(thumbJob')
 replace(m,'setBackground(bg(selected.contains(p.key)?SELECT:BG,10));String thumbKey','updateSelection();String thumbKey')
@@ -409,3 +409,21 @@ logo_dir = res / 'drawable-xxhdpi'
 logo_dir.mkdir(parents=True, exist_ok=True)
 (logo_dir / 'ic_launcher.webp').write_bytes(logo_bytes)
 (res / 'drawable/ic_launcher.xml').unlink()
+
+# Preserve visible ordering while collecting sparse selections without scanning the archive.
+selection_source=m.read_text(encoding="utf-8")
+selection_start=selection_source.index("ArrayList<Photo> selection(){")
+selection_end=selection_source.index("}",selection_start)+1
+selection_old=selection_source[selection_start:selection_end]
+# Use a balanced-brace scan, since the original method may contain nested blocks.
+selection_depth=0
+for selection_end in range(selection_start+selection_old.index("{"),len(selection_source)):
+    if selection_source[selection_end]=="{": selection_depth+=1
+    elif selection_source[selection_end]=="}":
+        selection_depth-=1
+        if selection_depth==0: break
+selection_old=selection_source[selection_start:selection_end+1]
+# Only replace the known simple collection method; fail closed if its behavior changes.
+import re
+assert re.fullmatch(r'ArrayList<Photo> selection\(\)\s*\{\s*ArrayList<Photo> list=new ArrayList<>\(\);\s*for\(Photo p:shown\)\s*if\(selected.contains\(p.key\)\)\s*list.add\(p\);\s*return list;\s*\}',selection_old), selection_old
+replace(m,selection_old,"ArrayList<Photo> selection(){ArrayList<Photo> list=new ArrayList<>();for(String key:selected){Photo p=selectionIndex.get(key);if(p!=null)list.add(p);}list.sort((a,b)->Integer.compare(selectionPosition.get(a.key),selectionPosition.get(b.key)));return list;}")
