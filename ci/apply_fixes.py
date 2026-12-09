@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 29; versionName '12.4.0'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 30; versionName '12.4.1'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -543,3 +543,64 @@ final class FaceScan {
  }
 }
 """,encoding="utf-8")
+
+# Face embedding clustering core. It consumes model embeddings only; it is not itself a face recognition model.
+(src/"FaceGroups.java").write_text("""package com.mihenk.galeri;
+import java.util.*;
+final class FaceGroups {
+ private final double threshold;
+ private final int dimensions;
+ private final ArrayList<ArrayList<float[]>> groups=new ArrayList<>();
+ FaceGroups(int dimensions,double threshold){
+  if(dimensions<1||!Double.isFinite(threshold)||threshold<=0||threshold>1)throw new IllegalArgumentException("embedding configuration");
+  this.dimensions=dimensions;this.threshold=threshold;
+ }
+ private float[] normalize(float[] raw){
+  if(raw==null||raw.length!=dimensions)throw new IllegalArgumentException("embedding dimensions");
+  double sum=0;
+  for(float v:raw){if(!Float.isFinite(v))throw new IllegalArgumentException("nonfinite embedding");sum+=(double)v*v;}
+  if(sum<=1e-20)throw new IllegalArgumentException("empty embedding");
+  float[] out=new float[dimensions];double norm=Math.sqrt(sum);
+  for(int i=0;i<dimensions;i++)out[i]=(float)(raw[i]/norm);
+  return out;
+ }
+ private static double cosine(float[] a,float[] b){
+  double sum=0;for(int i=0;i<a.length;i++)sum+=(double)a[i]*b[i];return sum;
+ }
+ // Complete-link assignment avoids merging dissimilar faces through a chain of intermediate matches.
+ // The threshold must be calibrated for the actual embedding model before enabling any UI.
+ int add(float[] raw){
+  float[] value=normalize(raw);int best=-1;double bestScore=threshold;
+  for(int i=0;i<groups.size();i++){
+   double score=1;
+   for(float[] member:groups.get(i)){score=Math.min(score,cosine(value,member));if(score<threshold)break;}
+   if(score>=threshold&&(best<0||score>bestScore)){best=i;bestScore=score;}
+  }
+  if(best<0){best=groups.size();groups.add(new ArrayList<>());}
+  groups.get(best).add(value);return best;
+ }
+ int size(){return groups.size();}
+ int members(int group){return groups.get(group).size();}
+ void clear(){for(ArrayList<float[]> group:groups)for(float[] member:group)Arrays.fill(member,0);groups.clear();}
+}
+""",encoding="utf-8")
+(root/"tests/FaceGroupsTest.java").write_text("""package com.mihenk.galeri;
+public class FaceGroupsTest {
+ static void check(boolean ok,String msg){if(!ok)throw new AssertionError(msg);}
+ static void invalid(FaceGroups g,float[] v){try{g.add(v);throw new AssertionError("accepted invalid embedding");}catch(IllegalArgumentException expected){}}
+ public static void main(String[] args){
+  FaceGroups g=new FaceGroups(3,.8);
+  check(g.add(new float[]{1,0,0})==0,"first group");
+  check(g.add(new float[]{.9f,.4f,0})==0,"near embedding");
+  check(g.add(new float[]{.6f,.8f,0})==1,"no chain merge");
+  check(g.add(new float[]{-1,0,0})==2,"distinct embedding");
+  check(g.add(new float[]{2,0,0})==0,"scale invariance");
+  invalid(g,new float[]{0,0,0});invalid(g,new float[]{Float.NaN,1,0});invalid(g,new float[]{1,0});
+  check(g.size()==3&&g.members(0)==3,"group counts");
+  g.clear();check(g.size()==0,"clear");
+  System.out.println("PASS face embedding clustering: normalization, conservative matching, invalid inputs, clear");
+ }
+}
+""",encoding="utf-8")
+with (root/"tests/run.sh").open("a",encoding="utf-8") as f:
+    f.write('\n( set -e; tmp=$(mktemp -d); trap \'rm -rf "$tmp"\' EXIT; javac -d "$tmp" app/src/main/java/com/mihenk/galeri/FaceGroups.java tests/FaceGroupsTest.java; java -cp "$tmp" com.mihenk.galeri.FaceGroupsTest )\n')
