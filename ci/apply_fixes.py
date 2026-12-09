@@ -38,8 +38,8 @@ for p in src.glob("*.java"):
     s=p.read_text(encoding="utf-8")
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
-replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 48; versionName '12.4.19'")
+replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.4.2'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 49; versionName '12.4.20'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -524,7 +524,7 @@ final class FaceScan {
    .setNegativeButton("İptal",(d,n)->cancel.run()).create();
   dialog.setOnCancelListener(d->cancel.run());
   dialog.show();
-  if(term==null){progress.setOnClickListener(view->{Map<Integer,LinkedHashSet<MainActivity.Photo>> saved=loadPeople(a,photos);if(!saved.isEmpty()){cancel.run();dialog.dismiss();showPeople(a,saved);}});progress.setText("Yüzler inceleniyor… Kayıtlı gruplar için dokunun.");}
+  if(term==null){progress.setOnClickListener(view->{Map<Integer,LinkedHashSet<MainActivity.Photo>> saved=loadPeople(a,photos);if(!saved.isEmpty()){cancel.run();dialog.dismiss();showPeople(a,saved);}});progress.setText(R.string.sb_ai_saved_hint);}
   new Thread(()->{
    ArrayList<MainActivity.Photo> hits=new ArrayList<>(),single=new ArrayList<>(),multiple=new ArrayList<>();
    int errors=0,done=0;
@@ -545,7 +545,7 @@ final class FaceScan {
      try{
       if(index!=null){
        String[] cached=index.get(p.uri.toString(),p.size,p.filedate);
-       if(cached!=null){for(String label:cached)if(LabelTerms.matches(term,label)){hits.add(p);break;}final int scanned=++done;if(scanned%8==0||scanned==photos.size())a.runOnUiThread(()->{if(dialog.isShowing())progress.setText(scanned+" / "+photos.size());});continue;}
+       if(cached!=null){for(String label:cached)if(LabelTerms.matches(term,label)){hits.add(p);break;}final int scanned=++done;if(scanned%8==0||scanned==photos.size())a.runOnUiThread(()->{if(dialog.isShowing())progress.setText(a.getString(R.string.sb_ai_progress,scanned,photos.size()));});continue;}
       }
       b=a.getContentResolver().loadThumbnail(p.uri,new Size(1024,1024),signal);
       if(cancelled.get())break;
@@ -575,7 +575,7 @@ final class FaceScan {
      catch(Exception ex){if(cancelled.get())break;errors++;}
      finally{if(b!=null)b.recycle();}
      final int scanned=++done;
-     if(scanned%8==0||scanned==photos.size())a.runOnUiThread(()->{if(dialog.isShowing())progress.setText(scanned+" / "+photos.size());});
+     if(scanned%8==0||scanned==photos.size())a.runOnUiThread(()->{if(dialog.isShowing())progress.setText(a.getString(R.string.sb_ai_progress,scanned,photos.size()));});
     }
    }catch(Exception ex){errors++;}
    finally{if(embedding!=null)embedding.close();if(detector!=null)detector.close();if(labeler!=null)labeler.close();if(index!=null)index.close();}
@@ -1087,4 +1087,14 @@ public class AiRuntimeTest {
 }
 """,encoding="utf-8")
 
-replace(root/"app/build.gradle","dependencies {","dependencies {\n androidTestImplementation 'androidx.test:runner:1.6.2'\n androidTestImplementation 'junit:junit:4.13.2'\n")
+replace(root/"app/build.gradle","dependencies {","dependencies {\n androidTestImplementation 'androidx.test:runner:1.7.0'\n androidTestImplementation 'junit:junit:4.13.2'\n")
+
+# Keep user-visible strings in resources and remove obsolete heading.
+strings_path=res/"values/sb_strings.xml"
+tree=ET.parse(strings_path)
+for node in list(tree.getroot()):
+    if node.get("name")=="viewer_heading":
+        tree.getroot().remove(node)
+for key,value in [("sb_ai_progress","%1$d / %2$d"),("sb_ai_saved_hint","Yüzler inceleniyor… Kayıtlı gruplar için dokunun.")]:
+    ET.SubElement(tree.getroot(),"string",{"name":key}).text=value
+tree.write(strings_path,encoding="utf-8",xml_declaration=True)
