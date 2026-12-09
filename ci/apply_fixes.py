@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 32; versionName '12.4.3'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 33; versionName '12.4.4'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -545,11 +545,20 @@ final class FaceScan {
     String summary=hits.size()+" fotoğrafta yüz bulundu. "+failures+" hata.";
     if(processed!=photos.size())summary+=" Tarama tamamlanamadı ("+processed+" / "+photos.size()+").";
     if(hits.isEmpty()){new AlertDialog.Builder(a).setTitle("Yüz algılama").setMessage(summary).setPositiveButton("Kapat",null).show();return;}
-    String[] names=new String[hits.size()];
-    for(int i=0;i<hits.size();i++)names[i]=hits.get(i).name;
-    new AlertDialog.Builder(a).setTitle(summary).setItems(names,(d,n)->{if(a.hasPermission())a.detail(hits.get(n));}).setNegativeButton("Kapat",null).show();
+    showResults(a,hits,summary,0);
    });
   },"sb-face-scan").start();
+ }
+ private static void showResults(MainActivity a,List<MainActivity.Photo> hits,String summary,int start){
+  if(a.isDestroyed()||a.isFinishing()||!a.hasPermission())return;
+  final int end=Math.min(start+100,hits.size());
+  String[] names=new String[end-start];
+  for(int i=start;i<end;i++)names[i-start]=hits.get(i).name;
+  AlertDialog.Builder page=new AlertDialog.Builder(a).setTitle(summary+" ("+(start+1)+"–"+end+")")
+   .setItems(names,(d,n)->{if(a.hasPermission())a.detail(hits.get(start+n));}).setNegativeButton("Kapat",null);
+  if(end<hits.size())page.setPositiveButton("Sonraki",(d,n)->showResults(a,hits,summary,end));
+  if(start>0)page.setNeutralButton("Önceki",(d,n)->showResults(a,hits,summary,Math.max(0,start-100)));
+  page.show();
  }
 }
 """,encoding="utf-8")
