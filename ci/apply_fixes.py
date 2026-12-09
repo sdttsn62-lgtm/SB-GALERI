@@ -1055,7 +1055,7 @@ with run_script.open("a",encoding="utf-8") as f:
     f.write('\n( set -e; tmp=$(mktemp -d); trap \'rm -rf "$tmp"\' EXIT; javac -d "$tmp" app/src/main/java/com/mihenk/galeri/DiskPng.java app/src/main/java/com/mihenk/galeri/Orientation.java tests/DiskPngTest.java; java -cp "$tmp" com.mihenk.galeri.DiskPngTest )\n')
 
 # Platform instrumentation runner, no additional network permission.
-replace(root/"app/build.gradle","defaultConfig {","defaultConfig {\n testInstrumentationRunner 'android.test.InstrumentationTestRunner'")
+replace(root/"app/build.gradle","defaultConfig {","defaultConfig {\n testInstrumentationRunner 'android.test.InstrumentationTestRunner';\n")
 testdir=root/"app/src/androidTest/java/com/mihenk/galeri"
 testdir.mkdir(parents=True,exist_ok=True)
 (testdir/"AiRuntimeTest.java").write_text("""package com.mihenk.galeri;
