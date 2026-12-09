@@ -38,8 +38,8 @@ for p in src.glob("*.java"):
     s=p.read_text(encoding="utf-8")
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
-replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 38; versionName '12.4.9'")
+replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 39; versionName '12.4.10'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -760,5 +760,32 @@ final class FaceEmbeddingModel implements AutoCloseable {
   return out[0];
  }
  public synchronized void close(){engine.close();}
+}
+""",encoding="utf-8")
+
+(src/"RestorationModel.java").write_text("""package com.mihenk.galeri;
+import ai.onnxruntime.*;
+import java.nio.FloatBuffer;
+import java.util.Collections;
+final class RestorationModel implements AutoCloseable {
+ private final OrtEnvironment env=OrtEnvironment.getEnvironment();
+ private final OrtSession session;
+ RestorationModel(byte[] model) throws OrtException {
+  try(OrtSession.SessionOptions opts=new OrtSession.SessionOptions()){
+   opts.setIntraOpNumThreads(2);
+   session=env.createSession(model,opts);
+  }
+ }
+ synchronized float[][][][] infer(float[] rgb) throws OrtException {
+  if(rgb.length!=3*64*64)throw new IllegalArgumentException("tile dimensions");
+  for(float v:rgb)if(!Float.isFinite(v)||v<0||v>1)throw new IllegalArgumentException("RGB range");
+  try(OnnxTensor input=OnnxTensor.createTensor(env,FloatBuffer.wrap(rgb),new long[]{1,3,64,64});
+      OrtSession.Result result=session.run(Collections.singletonMap("image",input))){
+   float[][][][] out=(float[][][][])result.get(0).getValue();
+   if(out.length!=1||out[0].length!=3||out[0][0].length!=256||out[0][0][0].length!=256)throw new IllegalStateException("output dimensions");
+   return out;
+  }
+ }
+ public synchronized void close() throws OrtException {session.close();}
 }
 """,encoding="utf-8")
