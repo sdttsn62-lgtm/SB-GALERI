@@ -1252,3 +1252,13 @@ replace(p," @Test public void testRestorationRepeatedInference()", """ @Test pub
   }
  }
  @Test public void testRestorationRepeatedInference()""")
+
+# UI redesign source inspection and first native palette (Obsidian dark).
+replace(src/"Palette.java","0xff0f1115,0xff171a20,0xfff3f4f6,0xffa7afbc,0xffc6a669,0xffffb4a9,0xff17130b,0xff30343b,0xff4a3d27","0xff000000,0xff131315,0xfff2f2f0,0xff85858a,0xffc9ced6,0xffd6534b,0xff000000,0xff242427,0xff36383d")
+replace(m,"Gece · şampanya","Obsidian · koyu")
+print("SB_THEME_SOURCE_BEGIN")
+print((src/"Palette.java").read_text())
+for line in m.read_text().splitlines():
+    if any(key in line for key in ("themeId","Palette.","themes.","String[] names=")):
+        print(line)
+print("SB_THEME_SOURCE_END")
