@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.4.2'\n implementation 'androidx.appcompat:appcompat:1.8.0'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 55; versionName '12.4.26'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 56; versionName '12.4.27'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -1185,3 +1185,30 @@ zoom,n=re.subn(r"(public boolean onTouchEvent\(MotionEvent \w+\)\s*\{)",r"\1 if(
 assert n==1
 zoom=zoom.replace("ZoomImage(){","private boolean confirmedTap;\n  ZoomImage(){",1)
 v.write_text(prefix+zoom,encoding="utf-8")
+
+# Exercise actual gallery launch on every emulator, not only isolated model inference.
+(testdir/"GalleryLaunchTest.java").write_text("""package com.mihenk.galeri;
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Intent;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class GalleryLaunchTest {
+ @Test public void launchGallery() {
+  Instrumentation inst=InstrumentationRegistry.getInstrumentation();
+  Intent intent=inst.getTargetContext().getPackageManager().getLaunchIntentForPackage(inst.getTargetContext().getPackageName());
+  assertNotNull(intent);
+  intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+  Activity activity=inst.startActivitySync(intent);
+  try {
+   inst.waitForIdleSync();
+   inst.runOnMainSync(()->{
+    assertFalse(activity.isFinishing());
+    assertNotNull(activity.findViewById(android.R.id.content));
+    assertTrue(activity.getWindow().getDecorView().getWidth()>0);
+   });
+  } finally {inst.runOnMainSync(activity::finish);}
+ }
+}
+""",encoding="utf-8")
