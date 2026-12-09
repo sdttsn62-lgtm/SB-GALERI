@@ -39,7 +39,7 @@ for p in src.glob("*.java"):
     if "android.media.ExifInterface" in s:
         p.write_text(s.replace("android.media.ExifInterface","androidx.exifinterface.media.ExifInterface"),encoding="utf-8")
 replace(root/"app/build.gradle","dependencies {","dependencies {\n implementation 'androidx.exifinterface:exifinterface:1.3.7'\n implementation 'androidx.appcompat:appcompat:1.6.1'\n implementation 'com.google.mlkit:face-detection:16.1.7'\n implementation 'com.google.mlkit:image-labeling:17.0.9'\n implementation 'org.tensorflow:tensorflow-lite:2.17.0'\n implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'")
-replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 44; versionName '12.4.15'")
+replace(root/"app/build.gradle","versionCode 12; versionName '12.0.0'","versionCode 45; versionName '12.4.16'")
 # Explicitly prevent device transfers and cloud backup of private vault/key metadata.
 replace(root/"app/src/main/AndroidManifest.xml",'android:allowBackup="false"','android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/sb_data_extraction_rules"')
 (res/"xml").mkdir(exist_ok=True)
@@ -524,6 +524,7 @@ final class FaceScan {
    .setNegativeButton("İptal",(d,n)->cancel.run()).create();
   dialog.setOnCancelListener(d->cancel.run());
   dialog.show();
+  if(term==null){progress.setOnClickListener(view->{Map<Integer,LinkedHashSet<MainActivity.Photo>> saved=loadPeople(a,photos);if(!saved.isEmpty()){cancel.run();dialog.dismiss();showPeople(a,saved);}});progress.setText("Yüzler inceleniyor… Kayıtlı gruplar için dokunun.");}
   new Thread(()->{
    ArrayList<MainActivity.Photo> hits=new ArrayList<>(),single=new ArrayList<>(),multiple=new ArrayList<>();
    int errors=0,done=0;
@@ -578,6 +579,7 @@ final class FaceScan {
     }
    }catch(Exception ex){errors++;}
    finally{if(embedding!=null)embedding.close();if(detector!=null)detector.close();if(labeler!=null)labeler.close();if(index!=null)index.close();}
+   if(term==null&&!cancelled.get()&&errors==0&&done==photos.size()&&a.hasPermission())persistPeople(a,people);
    final int failures=errors,processed=done;
    a.runOnUiThread(()->{
     if(a.isDestroyed()||a.isFinishing())return;
@@ -610,6 +612,24 @@ final class FaceScan {
    java.nio.ByteBuffer buf=java.nio.ByteBuffer.allocateDirect(3*pixels.length*4).order(java.nio.ByteOrder.nativeOrder());
    for(int c=0;c<3;c++)for(int p:pixels)buf.putFloat(((p>>(16-8*c))&255)/255f);buf.rewind();return buf;
   }finally{if(scaled!=crop&&scaled!=source)scaled.recycle();if(crop!=source)crop.recycle();}
+ }
+ private static void persistPeople(MainActivity a,Map<Integer,LinkedHashSet<MainActivity.Photo>> people){
+  android.util.AtomicFile file=new android.util.AtomicFile(new java.io.File(a.getFilesDir(),"person_groups_v1.json"));
+  java.io.FileOutputStream stream=null;
+  try{org.json.JSONArray all=new org.json.JSONArray();
+   for(LinkedHashSet<MainActivity.Photo> group:people.values()){if(group.size()<2)continue;org.json.JSONArray row=new org.json.JSONArray();for(MainActivity.Photo p:group){org.json.JSONObject entry=new org.json.JSONObject();entry.put("uri",p.uri.toString());entry.put("size",p.size);entry.put("date",p.filedate);row.put(entry);}all.put(row);}
+   stream=file.startWrite();stream.write(all.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));file.finishWrite(stream);
+  }catch(Exception ex){if(stream!=null)file.failWrite(stream);android.util.Log.w("SBPeople","Could not persist groups",ex);}
+ }
+ private static Map<Integer,LinkedHashSet<MainActivity.Photo>> loadPeople(MainActivity a,List<MainActivity.Photo> photos){
+  Map<Integer,LinkedHashSet<MainActivity.Photo>> result=new LinkedHashMap<>();
+  if(!a.hasPermission())return result;
+  Map<String,MainActivity.Photo> current=new HashMap<>();for(MainActivity.Photo p:photos)current.put(p.uri.toString(),p);
+  try{android.util.AtomicFile file=new android.util.AtomicFile(new java.io.File(a.getFilesDir(),"person_groups_v1.json"));if(file.getBaseFile().length()>4000000)return result;
+   org.json.JSONArray all=new org.json.JSONArray(new String(file.readFully(),java.nio.charset.StandardCharsets.UTF_8));
+   for(int i=0;i<all.length();i++){org.json.JSONArray row=all.getJSONArray(i);LinkedHashSet<MainActivity.Photo> group=new LinkedHashSet<>();for(int j=0;j<row.length();j++){org.json.JSONObject entry=row.getJSONObject(j);MainActivity.Photo p=current.get(entry.getString("uri"));if(p!=null&&p.size==entry.getLong("size")&&p.filedate==entry.getLong("date"))group.add(p);}if(group.size()>1)result.put(i,group);}
+  }catch(Exception ignored){}
+  return result;
  }
  private static void showPeople(MainActivity a,Map<Integer,LinkedHashSet<MainActivity.Photo>> people){
   ArrayList<ArrayList<MainActivity.Photo>> albums=new ArrayList<>();
